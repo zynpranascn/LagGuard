@@ -1,0 +1,109 @@
+# LagGuard — Teslim Planı (son tarih: 10 Aralık 2026)
+
+**Teslim edilecekler:** (1) Bölüm 5'e kadar rapor, (2) çalışan basit sistem.
+**Kural:** Raporda yalnızca gerçekten çalıştırılmış deneylerin sonuçları yer alır.
+**Altın kural:** Her günün sonunda sistem *çalışır durumda* olur ve commit'lenir.
+Bir gün kayarsa "Zaman kalırsa" bölümünden kesilir, çekirdekten asla.
+
+---
+
+## Çekirdek (mutlaka) — 2–6 Aralık
+
+### Gün 1 · 2 Ara (Çar) — Veri + ilk model
+- [x] WSL2 Ubuntu, uv, Python 3.12, VS Code eklentileri
+- [x] Proje iskeleti, config, şema, git
+- [ ] Paket kurulumu (uv sync)
+- [ ] Parser + doğrulama gerçek veride → `data/processed/yuvacik.parquet`
+- [ ] Testler yeşil (`uv run pytest`)
+- [ ] Persistence / Ridge / XGBoost, h = 1, 7, 30 → `outputs/baseline_results.csv`
+- [ ] İlk commit
+
+**Bitti sayılır:** Parquet var, testler geçiyor, 9 sonuç satırı MLflow'da.
+
+### Gün 2 · 3 Ara (Per) — Model kaydı + GitHub
+- [ ] MLflow Model Registry: en iyi h=7 modeli `yuvacik-h7` adıyla kaydet, alias `champion`
+- [ ] `src/models/predict.py`: registry'den modeli yükleyip tahmin üret
+- [ ] Model testleri (çıktı [0,1] içinde, persistence'tan kötü değil)
+- [ ] GitHub'da **private** repo, kod push (veri yok)
+- [ ] Gece: Docker Desktop indirmesini başlat (iyi internet varsa)
+
+**Bitti sayılır:** `predict.py` kayıtlı modelden tahmin döndürüyor; kod GitHub'da.
+
+### Gün 3 · 4 Ara (Cum) — Docker + tahmin servisi
+- [ ] Docker Desktop + WSL entegrasyonu, `.wslconfig` ile bellek 10 GB
+- [ ] FastAPI servisi: `/health`, `/predict`, `/model-info`
+- [ ] Dockerfile, `docker run` ile yerelde çalışır
+- [ ] Servis testi (TestClient)
+
+**Bitti sayılır:** `curl localhost:8000/predict` gerçek tahmin döndürüyor.
+
+### Gün 4 · 5 Ara (Cmt) — Airflow pipeline
+- [ ] Airflow docker-compose (LocalExecutor, Postgres), MLflow server konteyneri
+- [ ] DAG `ingest_and_validate` → `train_and_register` (mevcut fonksiyonları çağırır)
+- [ ] Kritik doğrulama hatası DAG'ı durdurur (bozuk dosya ile gösterim)
+- [ ] Ekran görüntüleri (DAG grafiği, MLflow ekranı) → rapor/demo için
+
+**Bitti sayılır:** Airflow arayüzünde DAG baştan sona yeşil, yeni model MLflow'da.
+
+### Gün 5 · 6 Ara (Paz) — İzleme + etiket gecikmesi
+- [ ] Drift dedektörleri: KS (Bonferroni), PSI (10 bin, > 0.2), ADWIN
+- [ ] Mevsime göre eşlenmiş referans penceresi
+- [ ] Etiket gecikmesi simülatörü: a(t) = t + h + d
+- [ ] 2010–2023 replay (P0: hiç yeniden eğitme, P1: periyodik) → alarm zaman çizelgesi grafiği
+- [ ] Dedektör birim testleri (sentetik kayma)
+
+**Bitti sayılır:** Replay çalışıyor, alarm grafiği ve P0/P1 hata karşılaştırması var.
+
+---
+
+## Zaman kalırsa — 7–8 Aralık
+
+### Gün 6 · 7 Ara (Pzt) — LagGuard
+- [ ] Algoritma 1: D(t), L(t), ΔP + blok bootstrap CI → NO-OP / WATCH / RETRAIN / ESCALATE
+- [ ] Terfi kapısı G1–G7 (basit hâli)
+- [ ] Replay'de P0–P3 karşılaştırması (yalnızca çalıştırılanlar rapora)
+
+### Gün 7 · 8 Ara (Sal) — Dağıtım + CI
+- [ ] GitHub Actions: ruff + pytest (+ isteğe bağlı GHCR'ye imaj)
+- [ ] kind kümesinde servis (Deployment + Service)
+- [ ] Prometheus `/metrics` (istek sayısı, gecikme, tahmin dağılımı)
+
+---
+
+## Kapanış — 9–10 Aralık
+
+### Gün 8 · 9 Ara (Çar) — Rapor + demo
+- [ ] Rapor düzeltmeleri: 6.5 yarım cümle, 6.6 / Tablo 18, H1, başlık stilleri, 2.5 numarası, yazım
+- [ ] Tablo 26: gerçek baseline sonuçları; Tablo 27: gerçekleşen pipeline özellikleri
+- [ ] Yapılmayan deneyler → "planlanan / gelecek çalışma" diliyle
+- [ ] Demo senaryosu (5 dk): DAG çalıştır → MLflow → `/predict` → replay grafiği
+- [ ] Yedek: demo videosu / ekran görüntüleri
+
+### 10 Ara (Per) — Teslim
+- [ ] Son kontrol, PDF/DOCX, repo linki, teslim
+
+---
+
+## Olası problemler ve çözümler
+
+| # | Problem | Belirti | Önlem / Çözüm |
+|---|---------|---------|---------------|
+| 1 | **Yavaş / kopan internet** | İndirme saatler sürüyor | Büyük indirmeleri (Docker ~600 MB, Airflow imajları ~1.5 GB) okul/kafe Wi-Fi'ına veya geceye koy. `uv` önbelleği yeniden indirmez. Docker kurulumu için BITS ile kaldığı yerden devam. |
+| 2 | **Docker Desktop kurulamıyor / WSL entegrasyonu bozuk** | `docker` komutu yok, motor başlamıyor | Alternatif: Ubuntu içine doğrudan Docker Engine (`apt install docker.io`). O da olmazsa Airflow `pip`/`uv` ile standalone (`airflow standalone`) — konteynersiz. |
+| 3 | **Bellek yetmiyor** (WSL şu an 7.7 GB görüyor) | Airflow konteynerleri çöküyor, sistem donuyor | `.wslconfig` ile WSL'e 10 GB; Chrome sekmelerini azalt; Airflow LocalExecutor, webserver tek worker; MLflow + Airflow aynı Postgres; aynı anda kind çalıştırma. Gerekirse Airflow standalone. |
+| 4 | **Airflow kurulumu zaman yiyor** | 4. gün akşamı hâlâ çalışmıyor | Kod Airflow'a bağımlı değil (`src/` fonksiyonları düz Python). Yedek: DAG'ın aynısını yapan `make pipeline` / Python betiği + Airflow DAG dosyası "hazır ama yerelde standalone ile gösterildi". |
+| 5 | **Smart App Control bir aracı engelliyor** | "Bad Image" / 0xc0e90002 | Her şeyi Windows yerine WSL Ubuntu içinde çalıştır (Git Bash örneğindeki gibi). SAC'ı kapatma (geri alınamaz). |
+| 6 | **Model sonuçları kötü** | XGBoost persistence'ı geçemiyor | Bu da bir sonuç: dürüstçe raporlanır. Hızlı düzeltmeler: delta hedefi (zaten), daha az özellik, Ridge'i ana model yapmak. Ayar çalışmasına zaman harcanmaz. |
+| 7 | **Veri sorunları** (yeni aykırı değer, eksik gün) | Doğrulama kritik hata veriyor | Kritik kuralı veri gerçeğine göre gözden geçir, kararı şemaya yaz (kodda değil); raporda "veri kalitesi bulgusu" olarak geçer. Gerekirse kaynak olarak "düzenli veri" sayfası. |
+| 8 | **kind / Kubernetes çalışmıyor** | Küme açılmıyor, imaj yüklenmiyor | Opsiyonel zaten. Yedek: `docker compose` ile servis + manifest dosyaları repoda "hazır" olarak; raporda dürüstçe belirtilir. |
+| 9 | **LagGuard yetişmiyor** | 7 Aralık akşamı bitmedi | Midterm için gerekmiyor: tasarım raporda var. Sistemde P0/P1 replay + drift alarmları gösterilir; LagGuard final teslimine kalır. |
+| 10 | **Bilgisayar / WSL bozulursa** | Ubuntu açılmıyor | Her gün GitHub'a push. Veri `Downloads`'ta da duruyor. Yeniden kurulum: `wsl --install` + `uv sync` (~30 dk iyi internetle). |
+| 11 | **Hastalık / başka sınav** | Bir gün kayıp | Gün 6–7 tampon; önce onlar kesilir. Çekirdek 5 gün + rapor günü korunur. |
+| 12 | **Rapor son güne sıkışır** | 9 Aralık'ta hem kod hem rapor | Rapor düzeltme listesi şimdiden hazır (yukarıda); 9 Aralık'ta kod yazılmaz, yalnızca rapor + demo. |
+
+---
+
+## Günlük rutin
+1. Güne başlarken: `git pull`, `uv run pytest`
+2. Gün sonunda: testler yeşil → commit → push → bu dosyada kutucukları işaretle
+3. Her deney: MLflow'a kayıtlı, config + seed belli → raporda tekrarlanabilir

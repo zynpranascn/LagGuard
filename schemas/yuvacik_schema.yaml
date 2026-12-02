@@ -1,0 +1,86 @@
+# Data schema of the Yuvacık workbook (report: Sections 4.3, 4.4, 6.3; Tables 11, 12, 19).
+#
+# Each canonical column has:
+#   source   : regex matched against the normalised original header
+#              (lower case, Turkish characters folded, single spaces)
+#   unit     : explicit unit (the workbook headers are incomplete)
+#   required : missing column -> CRITICAL (pipeline stops)
+#   critical : [min, max]; any value outside -> CRITICAL (pipeline stops)
+#   warning  : [min, max]; values outside -> set to missing + flag, counted per batch
+#   zero_below: values below this threshold are set to 0 (floating-point artefacts)
+
+date_column:
+  name: date
+  source: "^tarih"
+
+columns:
+  lake_level_m:
+    source: "^baraj gol seviyesi"
+    unit: m (DSG)
+    required: true
+    warning: [100, 175]
+  useful_volume_hm3:
+    source: "^faydali hacim"
+    unit: hm3
+    required: true
+    warning: [0, 60]
+  fill_ratio:
+    source: "^yuzde doluluk"
+    unit: ratio 0-1 (header says %)
+    required: true
+    critical: [0, 1]
+  treatment_intake_m3d:
+    source: "^aritma tesisine alinan"
+    unit: m3/day
+    required: false
+    warning: [0, 1.0e+6]
+  treatment_output_m3d:
+    source: "^aritma tesisinden cikan"
+    unit: m3/day
+    required: false
+    warning: [0, 1.0e+6]
+  inflow_m3d:
+    source: "^baraj golune giren"
+    unit: m3/day
+    required: true
+    warning: [0, 2.0e+7]
+  discharge_m3d:
+    source: "^desarj"
+    unit: m3/day
+    required: true
+    warning: [0, 2.0e+7]
+  sapanca_transfer_m3d:
+    source: "^sapanca"
+    unit: m3/day
+    required: false
+    warning: [0, 1.0e+6]
+
+  # --- Meteorology: rainfall (mm/day, unit unconfirmed) ---
+  rain_tepecik_mm:   {source: "^yagis \\d+ tepecik",   unit: mm/day, required: true,  warning: [0, 300]}
+  rain_aytepe_mm:    {source: "^yagis \\d+ aytepe",    unit: mm/day, required: true,  warning: [0, 300]}
+  rain_kartepe_mm:   {source: "^yagis \\d+ kartepe",   unit: mm/day, required: true,  warning: [0, 300]}
+  rain_cilekli_mm:   {source: "^yagis \\d+ cilekli",   unit: mm/day, required: true,  warning: [0, 300]}
+  rain_kazandere_mm: {source: "^yagis \\d+ kazandere", unit: mm/day, required: true,  warning: [0, 300]}
+  rain_haciosman_mm: {source: "^yagis \\d+ haciosman", unit: mm/day, required: false, warning: [0, 300]}
+
+  # --- Meteorology: temperature (°C, unit unconfirmed); [-40, 50] rule (I2) ---
+  temp_tepecik_c:   {source: "^sicaklik \\d+ tepecik",   unit: degC, required: true,  warning: [-40, 50]}
+  temp_aytepe_c:    {source: "^sicaklik \\d+ aytepe",    unit: degC, required: true,  warning: [-40, 50]}
+  temp_kartepe_c:   {source: "^sicaklik \\d+ kartepe",   unit: degC, required: true,  warning: [-40, 50]}
+  temp_cilekli_c:   {source: "^sicaklik \\d+ cilekli",   unit: degC, required: true,  warning: [-40, 50]}
+  temp_kazandere_c: {source: "^sicaklik \\d+ kazandere", unit: degC, required: true,  warning: [-40, 50]}
+  temp_haciosman_c: {source: "^sicaklik \\d+ haciosman", unit: degC, required: false, warning: [-40, 50]}
+
+  # --- Meteorology: snow depth (cm, unit unconfirmed) ---
+  snow_tepecik_cm:   {source: "^kar yuksekligi \\d+ tepecik",   unit: cm, required: true,  warning: [0, 500]}
+  snow_aytepe_cm:    {source: "^kar yuksekligi \\d+ aytepe",    unit: cm, required: true,  warning: [0, 500]}
+  snow_kartepe_cm:   {source: "^kar yuksekligi \\d+ kartepe",   unit: cm, required: true,  warning: [0, 500]}
+  snow_cilekli_cm:   {source: "^kar yuksekligi \\d+ cilekli",   unit: cm, required: true,  warning: [0, 500]}
+  snow_haciosman_cm: {source: "^kar yuksekligi \\d+ haciosman", unit: cm, required: false, warning: [0, 500]}
+
+  # --- Evaporation: unit unknown; excluded from the main model (I5) ---
+  evaporation:
+    source: "^buharlasma"
+    unit: unknown
+    required: false
+    zero_below: 1.0e-6

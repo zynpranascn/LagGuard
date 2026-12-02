@@ -1,0 +1,43 @@
+# Configuration of the primary dataset (report: Listing 2, Section 6.2).
+# Dataset-specific settings live here, not in code, so the same pipeline
+# runs on the secondary datasets with their own config file.
+
+dataset: yuvacik
+source: data/raw/yuvacik_hidromet_*.xlsx
+sheet: "Yuvacik Baraji"            # raw sheet = source of truth (report Table 12, I3)
+schema: schemas/yuvacik_schema.yaml
+processed_dir: data/processed
+
+target: fill_ratio
+horizon: 7                          # days (main); 1 and 30 are secondary
+lags: [1, 7, 30]
+rolling:
+  rain_sum: [7, 30]
+  inflow_sum: [7, 30]
+
+split:
+  train: ["2006-01-01", "2008-12-31"]
+  val: ["2009-01-01", "2009-12-31"]
+  replay: ["2010-01-01", "2023-03-29"]
+
+monitoring:
+  check_every: 7
+  w_cur: 90
+  reference: same_calendar_period
+
+lagguard:                           # initial values; calibrated on 2009 (Section 8.5)
+  tau_D: 0.2
+  tau_L: 0.5
+  delta_P: 0.10
+  T_max: 30
+  cooldown: 30
+
+retraining:
+  eval_window: 30
+  epsilon: 0.02
+
+label_delay:
+  mode: fixed                       # or: {mode: uniform, low: 1, high: 30}
+  days: 7
+
+seed: 42
