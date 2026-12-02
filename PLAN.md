@@ -12,11 +12,15 @@ Bir gün kayarsa "Zaman kalırsa" bölümünden kesilir, çekirdekten asla.
 ### Gün 1 · 2 Ara (Çar) — Veri + ilk model
 - [x] WSL2 Ubuntu, uv, Python 3.12, VS Code eklentileri
 - [x] Proje iskeleti, config, şema, git
-- [ ] Paket kurulumu (uv sync)
-- [ ] Parser + doğrulama gerçek veride → `data/processed/yuvacik.parquet`
-- [ ] Testler yeşil (`uv run pytest`)
-- [ ] Persistence / Ridge / XGBoost, h = 1, 7, 30 → `outputs/baseline_results.csv`
-- [ ] İlk commit
+- [x] Paket kurulumu (uv sync)
+- [x] Parser + doğrulama gerçek veride → `data/processed/yuvacik.parquet`
+- [x] Testler yeşil (`uv run pytest`) — 12/12
+- [x] Persistence / Ridge / XGBoost, h = 1, 7, 30 → `outputs/baseline_results.csv`
+- [x] İlk commit (94d17cb, yalnızca yerel)
+
+**Bulgu (rapora girecek):** `inflow_m3d` / `discharge_m3d` t gününün değeri, t→t+1 hacim
+değişimiyle 0.974 korelasyonlu (t-1→t ile 0.687): ertesi günün su bütçesinden geri hesaplanıyor.
+Özelliklerde 1 gün gecikmeyle kullanılıyor; aksi hâlde h=1 skoru sahte biçimde %90 çıkıyordu.
 
 **Bitti sayılır:** Parquet var, testler geçiyor, 9 sonuç satırı MLflow'da.
 
