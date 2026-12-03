@@ -2,7 +2,8 @@
 instead of 0-1), to demonstrate that ingest_and_validate stops the pipeline.
 Contains no real data.
 
-Usage:  uv run python scripts/make_broken_workbook.py data/landing/broken_synthetic.xlsx
+Usage:  uv run python scripts/make_broken_workbook.py data/demo/broken_synthetic.xlsx
+        (not in data/landing/, or the sensor would pick it up as a new delivery)
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ def percent_instead_of_ratio(rows):
 
 
 if __name__ == "__main__":
-    out = Path(sys.argv[1] if len(sys.argv) > 1 else "data/landing/broken_synthetic.xlsx")
+    out = Path(sys.argv[1] if len(sys.argv) > 1 else "data/demo/broken_synthetic.xlsx")
     out.parent.mkdir(parents=True, exist_ok=True)
     make_workbook(out, n=60, mutate=percent_instead_of_ratio)
     print(f"wrote {out}")

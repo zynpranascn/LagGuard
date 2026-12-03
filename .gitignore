@@ -3,6 +3,7 @@ data/raw/
 data/processed/
 data/predictions/
 data/landing/
+data/demo/
 *.db
 
 # --- Airflow runtime (generated airflow.cfg holds secrets) ---

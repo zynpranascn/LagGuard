@@ -2,7 +2,9 @@
 
 Every forecast is stored with a UUID so that the label, which arrives late at
 a(t) = t + h + d, can be joined later by the label store (report 5.3).
-SQLite for now; the same schema moves to PostgreSQL with the Airflow stack.
+Stored in a SQLite file (data/predictions/log.db) mounted into the service. This is
+enough for one service replica and for the offline replay; with several replicas
+(Kubernetes, day 7) the same schema would move to the stack's PostgreSQL.
 """
 
 from __future__ import annotations
