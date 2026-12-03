@@ -32,7 +32,7 @@ değişimiyle 0.974 korelasyonlu (t-1→t ile 0.687): ertesi günün su bütçes
 - [x] Model testleri: [0,1], determinizm, kaydedilen artefakt = bellekteki model (16/16 test)
 - [x] PR1: 5 koşu, MAE CV = 0.0 → geçti
 - [x] Sapanca: başlangıç öncesi 0 + `sapanca_active` göstergesi
-- [ ] GitHub'da **private** repo, kod push (veri yok)
+- [x] GitHub repo (public, rapor 6.3 ile uyumlu): https://github.com/zynpranascn/LagGuard — yalnızca kod, veri yok
 - [ ] Gece: Docker Desktop indirmesini başlat (iyi internet varsa)
 
 **Bitti sayılır:** `predict.py` kayıtlı modelden tahmin döndürüyor; kod GitHub'da.
