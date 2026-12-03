@@ -66,11 +66,32 @@ değişimiyle 0.974 korelasyonlu (t-1→t ile 0.687): ertesi günün su bütçes
 **Bitti sayılır:** Airflow arayüzünde DAG baştan sona yeşil, yeni model MLflow'da.
 
 ### Gün 5 · 6 Ara (Paz) — İzleme + etiket gecikmesi
-- [ ] Drift dedektörleri: KS (Bonferroni), PSI (10 bin, > 0.2), ADWIN
-- [ ] Mevsime göre eşlenmiş referans penceresi
-- [ ] Etiket gecikmesi simülatörü: a(t) = t + h + d
-- [ ] 2010–2023 replay (P0: hiç yeniden eğitme, P1: periyodik) → alarm zaman çizelgesi grafiği
-- [ ] Dedektör birim testleri (sentetik kayma)
+- [x] Drift dedektörleri: KS (Bonferroni), PSI (10 bin, > 0.2), ADWIN — `src/monitoring/drift.py`
+- [x] Mevsime göre eşlenmiş referans penceresi — `reference.py` (yıl dönümü dahil)
+- [x] Etiket gecikmesi simülatörü: a(t) = t + h + d (sabit / U(1,30)) — `labels.py`
+- [x] 2010–2023 replay (P0, P1 her 30 gün) — `replay.py`, MLflow deneyi `yuvacik-replay`;
+      grafikler `outputs/figures/` + `Belgeler\LagGuard-ekran`
+- [x] Dedektör birim testleri (sentetik kayma) + replay sızıntı testleri — toplam 40 test geçti
+
+**Sonuçlar (h=7, d=7, seed 42, 4829 tahmin):**
+
+| Politika | MAE | RMSE | Yeniden eğitim | Süre |
+|---|---|---|---|---|
+| P0 statik | 0.0177 | 0.0320 | 0 | 37 s |
+| P1 her 30 gün | 0.0192 | 0.0334 | 161 | 146 s |
+
+**Bulgu 1 (rapora girecek):** Körlemesine periyodik yeniden eğitim (P1) statik modelden *kötü*
+(MAE +%8; 2012'de 0.0156 → 0.0238). Kapısız terfi, kötü modeli de canlıya alıyor → LagGuard'ın
+terfi kapısı (G1–G7) için doğrudan gerekçe.
+**Bulgu 2 (rapora girecek):** Raporda tanımlanan eşiklerle (PSI > 0.2, KS α/m, τ_D = 0.2)
+kayma alarmı **her kontrolde** çalıyor (691/691; 2010–2011 yanlış alarm oranı %100). Hiçbir şeyin
+değişmediği 2009'da bile D ≈ 0.7–0.86. Sebep: günlük seriler güçlü otokorelasyonlu; 90 günlük pencere
+aslında birkaç bağımsız gözlem → PSI/KS i.i.d. varsayımı bozuluyor. Seviye özellikleri (y_now, lag'ler)
+ve sıfır ağırlıklı özellikler (kar) en çok bayrak alanlar. ADWIN tahmin akışında 23 alarm
+(mevsimsellik), hata akışında 0.
+**Gün 6 kararı:** 2009 üzerinde kalibrasyon (rapor 8.5 zaten öngörüyor) — seçenekler:
+(a) τ_D ve PSI eşiğini 2009 boş dağılımının %95'iyle belirlemek, (b) haftalık alt örnekleme
+(etkin örneklem), (c) seviye özelliklerini izlemeden çıkarmak. MAE_ref = v0'ın 2009 MAE'si (0.0215).
 
 **Bitti sayılır:** Replay çalışıyor, alarm grafiği ve P0/P1 hata karşılaştırması var.
 

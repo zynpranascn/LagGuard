@@ -1153,6 +1153,7 @@ dependencies = [
     { name = "psycopg2-binary" },
     { name = "pyarrow" },
     { name = "pyyaml" },
+    { name = "river" },
     { name = "scikit-learn" },
     { name = "scipy" },
     { name = "uvicorn" },
@@ -1178,6 +1179,7 @@ requires-dist = [
     { name = "psycopg2-binary", specifier = ">=2.9" },
     { name = "pyarrow", specifier = ">=17" },
     { name = "pyyaml", specifier = ">=6" },
+    { name = "river", specifier = ">=0.21" },
     { name = "scikit-learn", specifier = ">=1.5" },
     { name = "scipy", specifier = ">=1.13" },
     { name = "uvicorn", specifier = ">=0.30" },
@@ -1986,6 +1988,35 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/c0/8f/0722ca900cc807c13a6a0c696dacf35430f72e0ec571c4275d2371fca3e9/rich-15.0.0.tar.gz", hash = "sha256:edd07a4824c6b40189fb7ac9bc4c52536e9780fbbfbddf6f1e2502c31b068c36", size = 230680, upload-time = "2026-04-12T08:24:00.75Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/82/3b/64d4899d73f91ba49a8c18a8ff3f0ea8f1c1d75481760df8c68ef5235bf5/rich-15.0.0-py3-none-any.whl", hash = "sha256:33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb", size = 310654, upload-time = "2026-04-12T08:24:02.83Z" },
+]
+
+[[package]]
+name = "river"
+version = "0.27.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "narwhals" },
+    { name = "numpy" },
+    { name = "scipy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/6a/90/53d776530481fe9d371745630eee562b2c649acb0ae266f9ad74ae6057e7/river-0.27.0.tar.gz", hash = "sha256:f8791b1187b30d8a84ce98e00851aed436f5e457dafe3663c33064a078763b69", size = 5191949, upload-time = "2026-11-13T19:57:45.847Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/21/a8/acb772a5e48751aabeb552e06c9a1cb6bb5d46df2e99bb23583fead323db/river-0.27.0-cp311-abi3-macosx_10_13_universal2.whl", hash = "sha256:a364062b3d6305c4964c70cc0458f2a3c8d03a84261d31b32e09b224f2cb739c", size = 3226655, upload-time = "2026-11-13T19:56:29.117Z" },
+    { url = "https://files.pythonhosted.org/packages/28/0b/8e2d72f2bf7622e41526bc54e90de7fecf87762452aa6a3ebb4c4f49eebd/river-0.27.0-cp311-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:0f7cdc2e1fdff2179f5619749037d9ee69ebe5c98f180ee9a404f185057bd6bf", size = 2792644, upload-time = "2026-11-13T19:56:31.097Z" },
+    { url = "https://files.pythonhosted.org/packages/ad/35/96db26a764f28f36db0902206375a20948fd6e6d7eacf1da6b9ee83089a0/river-0.27.0-cp311-abi3-manylinux_2_28_ppc64le.whl", hash = "sha256:c26b58ce6d1812f5244d26d1b63fc59509b316833995aea9099081c32192a8bf", size = 2865982, upload-time = "2026-11-13T19:56:32.344Z" },
+    { url = "https://files.pythonhosted.org/packages/5c/a0/e3d7506c5099692bea6f77815924edf86bbd4009b2e475b5d8acc9b4ce4e/river-0.27.0-cp311-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:781394e5e8cf72907e637fd3ddbbd3c979d439e56cc36148958b781736dd1ef4", size = 2810635, upload-time = "2026-11-13T19:56:33.697Z" },
+    { url = "https://files.pythonhosted.org/packages/a1/62/0f315800585db1c51d3bbed1d98dedb947d7157eeef7a7ad35d7ac0c5686/river-0.27.0-cp311-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:86bbb5fc4ac6e2f365ce63cf74abd50b7dd89948807e10b36d3bbb663fb7e1cd", size = 2858326, upload-time = "2026-11-13T19:56:35.174Z" },
+    { url = "https://files.pythonhosted.org/packages/94/43/6ae2709f60be6ac64b57357dc4458686eaaf6ed310ddcc4ab8e03b65f5a7/river-0.27.0-cp311-abi3-musllinux_1_2_ppc64le.whl", hash = "sha256:cd7986952b61489733c98e3e3e0d0f7e6443a27a0363395da92bcb12014d8120", size = 2907398, upload-time = "2026-11-13T19:56:36.712Z" },
+    { url = "https://files.pythonhosted.org/packages/90/40/2a6970bcde326e3a4b1526e3055572f06aa288b3d8094bb1bcc918e9aa7d/river-0.27.0-cp311-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:d4fca262a206501bca1d367808b2976eb02638b9e4acc7d606eb4551d79d4092", size = 2892222, upload-time = "2026-11-13T19:56:38.16Z" },
+    { url = "https://files.pythonhosted.org/packages/18/8e/89bba7aad1859438768bb72b1900fe0aa29682a1eb2ee9b6e7f5b539d4a0/river-0.27.0-cp311-abi3-win_amd64.whl", hash = "sha256:a35e632bd3199d883ed3190236ce45b0ddf925205b07687e3fcb124ca5fce254", size = 2719880, upload-time = "2026-11-13T19:56:39.87Z" },
+    { url = "https://files.pythonhosted.org/packages/59/84/f5e31e53afa87b30ab67af278c1e0fb42cb03859ad9a17a79404024bdcee/river-0.27.0-cp312-cp312-macosx_10_13_universal2.whl", hash = "sha256:74c14480a544d5be875767127e75c0e0ecef1d07bcfb0b24a9efe0195713da79", size = 3263167, upload-time = "2026-11-13T19:56:53.288Z" },
+    { url = "https://files.pythonhosted.org/packages/00/9c/39d413da9882c95daf61e8ca518b6fcbaff54144fa58cedd87dbd390c462/river-0.27.0-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:90a55e44c08dd456889d61b9cd1d549dcf5c630d63269e3e8ff54530564a0d3f", size = 2805433, upload-time = "2026-11-13T19:56:54.862Z" },
+    { url = "https://files.pythonhosted.org/packages/d7/99/f3065c1da05d0afcc358afaec10901dd3b5baee52df855ed4e5c129ec2e4/river-0.27.0-cp312-cp312-manylinux_2_28_ppc64le.whl", hash = "sha256:57475bc5199a2a8b2ceaca2bb5db94cb5c4e41580fb3bc76a5455db635f092d7", size = 2867381, upload-time = "2026-11-13T19:56:56.665Z" },
+    { url = "https://files.pythonhosted.org/packages/bb/44/3961a85d0b0e33d1104481abd37e10aabd374f8ab3b1619899c89bcdb991/river-0.27.0-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:bb35dbff43f01d0d908c12180543b73ffa9ecd9e5d5fae460d5f93a970cce57d", size = 2824161, upload-time = "2026-11-13T19:56:58.273Z" },
+    { url = "https://files.pythonhosted.org/packages/a7/b2/9d9162aa67401c42e649cedf6ca7ae981ca0d16b510ab0a4870fd2a92e7d/river-0.27.0-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:2d5b2356462fa870259ba8e32840bdb846126d1ef8df1fc26224d429466d7ee2", size = 2870653, upload-time = "2026-11-13T19:56:59.689Z" },
+    { url = "https://files.pythonhosted.org/packages/de/c5/b22cc38b58a991498e710ddcc6c6fcfc00b7be5cf7db1c38dfc0872f7430/river-0.27.0-cp312-cp312-musllinux_1_2_ppc64le.whl", hash = "sha256:10d0c8a323becb25a7e8db44c00eaad01324554462939fbdff71923af673fff0", size = 2908926, upload-time = "2026-11-13T19:57:01.137Z" },
+    { url = "https://files.pythonhosted.org/packages/d9/8f/69bac0cc810674b66cfd70e5762029f7ac66da09849b38aecfcb7e21ac15/river-0.27.0-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:1f3bc7baf528ef2948a7522f67c01556c87f8d8daf9858e889ef767785fe9b81", size = 2905564, upload-time = "2026-11-13T19:57:02.592Z" },
+    { url = "https://files.pythonhosted.org/packages/62/0c/d642e4b28781cecc7a3927458c571b49eb213c79108062f4029a9f9d7e89/river-0.27.0-cp312-cp312-win_amd64.whl", hash = "sha256:7b3ecd01a9f8a778f9620d01226c6991ba5ffe7315cc6e6cbc4debb8d8a0e574", size = 2718860, upload-time = "2026-11-13T19:57:04.065Z" },
 ]
 
 [[package]]
