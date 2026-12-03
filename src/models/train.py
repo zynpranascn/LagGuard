@@ -29,7 +29,7 @@ from mlflow.models import infer_signature
 
 from src.data.features import build_features, feature_columns
 from src.data.split import chronological_split
-from src.models.lineage import file_md5, git_commit
+from src.models.lineage import file_md5, git_commit, tracking_uri
 from src.models.model import fit_forecaster
 
 MODELS = ("ridge", "xgboost")
@@ -67,7 +67,7 @@ def run(config_path: str, horizons: list[int]) -> pd.DataFrame:
     data_md5 = file_md5(data_path)
     commit, dirty = git_commit()
 
-    mlflow.set_tracking_uri(mcfg["tracking_uri"])
+    mlflow.set_tracking_uri(tracking_uri(cfg))
     mlflow.set_experiment(mcfg["experiment"])
     client = MlflowClient()
     lineage = {"data_md5": data_md5, "data_file": data_path.name,

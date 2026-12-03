@@ -55,9 +55,7 @@ class LoadedModel:
 def load_from_registry(cfg: dict, alias: str) -> LoadedModel:
     from src.models.predict import load_model   # imports MLflow only when serving for real
 
-    if os.environ.get("MLFLOW_TRACKING_URI"):
-        cfg = {**cfg, "mlflow": {**cfg["mlflow"], "tracking_uri": os.environ["MLFLOW_TRACKING_URI"]}}
-    model, mv = load_model(cfg, alias)
+    model, mv = load_model(cfg, alias)          # honours MLFLOW_TRACKING_URI
     cols = model.metadata.get_input_schema().input_names()
     return LoadedModel(model, cols, int(mv.tags.get("horizon", cfg["horizon"])),
                        mv.name, alias, str(mv.version), dict(mv.tags))

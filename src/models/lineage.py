@@ -3,8 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import subprocess
 from pathlib import Path
+
+
+def tracking_uri(cfg: dict) -> str:
+    """MLFLOW_TRACKING_URI (set inside containers) overrides the config value."""
+    return os.environ.get("MLFLOW_TRACKING_URI") or cfg["mlflow"]["tracking_uri"]
 
 
 def file_md5(path: str | Path) -> str:

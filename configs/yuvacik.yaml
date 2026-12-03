@@ -41,7 +41,8 @@ label_delay:
   days: 7
 
 mlflow:
-  tracking_uri: sqlite:///mlflow.db  # local until the PostgreSQL container (day 4)
+  tracking_uri: http://localhost:5000  # MLflow server + PostgreSQL (compose.yaml);
+                                       # containers use MLFLOW_TRACKING_URI=http://mlflow:5000
   experiment: yuvacik
   model_name: reservoir              # models:/reservoir@champion (report 6.4)
   register_model: xgboost

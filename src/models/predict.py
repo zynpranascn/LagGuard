@@ -14,12 +14,13 @@ import yaml
 from mlflow import MlflowClient
 
 from src.data.features import build_features
+from src.models.lineage import tracking_uri
 from src.models.train import load_processed
 
 
 def load_model(cfg: dict, alias: str = "champion"):
     mcfg = cfg["mlflow"]
-    mlflow.set_tracking_uri(mcfg["tracking_uri"])
+    mlflow.set_tracking_uri(tracking_uri(cfg))
     uri = f"models:/{mcfg['model_name']}@{alias}"
     version = MlflowClient().get_model_version_by_alias(mcfg["model_name"], alias)
     return mlflow.pyfunc.load_model(uri), version

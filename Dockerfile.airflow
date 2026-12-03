@@ -1,0 +1,22 @@
+# Airflow image for SS1 (report 6.3): official Airflow 3.1 plus the project's own
+# Python environment in a separate venv (/opt/lagguard-env/.venv), so the pipeline
+# dependencies (xgboost, mlflow, dvc, ...) never conflict with Airflow's own.
+# DAG tasks put that venv first on PATH and run the same modules as on the host.
+FROM apache/airflow:3.1.0-python3.12
+
+USER root
+RUN mkdir -p /opt/lagguard-env && chown airflow:root /opt/lagguard-env
+USER airflow
+
+ENV UV_PROJECT_ENVIRONMENT=/opt/lagguard-env/.venv \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy
+
+COPY --chown=airflow:root pyproject.toml uv.lock /opt/lagguard-env/
+RUN pip install --no-cache-dir uv==0.13.12 \
+ && cd /opt/lagguard-env \
+ && PYBIN="$(python -c 'import os,sys; print(os.path.join(sys.base_prefix, "bin", "python3"))')" \
+ && echo "base interpreter: $PYBIN" \
+ && python -m uv sync --frozen --no-dev --no-install-project --python "$PYBIN" \
+ && chmod -R a+rX /opt/lagguard-env

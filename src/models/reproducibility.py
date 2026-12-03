@@ -14,7 +14,7 @@ import mlflow
 import numpy as np
 import yaml
 
-from src.models.lineage import file_md5, git_commit
+from src.models.lineage import file_md5, git_commit, tracking_uri
 from src.models.model import fit_forecaster
 from src.models.train import load_processed, metrics, prepare
 
@@ -35,7 +35,7 @@ def run(config_path: str, runs: int) -> dict:
            "cv": cv, "pr1_pass": cv < 0.01, "data_md5": file_md5(path),
            "git_commit": git_commit()[0]}
 
-    mlflow.set_tracking_uri(cfg["mlflow"]["tracking_uri"])
+    mlflow.set_tracking_uri(tracking_uri(cfg))
     mlflow.set_experiment(cfg["mlflow"]["experiment"])
     with mlflow.start_run(run_name=f"reproducibility-{name}-h{h}"):
         mlflow.set_tags({"data_md5": res["data_md5"], "git_commit": res["git_commit"]})

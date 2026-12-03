@@ -2,7 +2,11 @@
 data/raw/
 data/processed/
 data/predictions/
+data/landing/
 *.db
+
+# --- Airflow runtime (generated airflow.cfg holds secrets) ---
+airflow/
 *.xlsx
 *.parquet
 

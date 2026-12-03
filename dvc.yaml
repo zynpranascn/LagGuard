@@ -4,7 +4,9 @@
 # the repository (configured in .dvc/config.local, never committed).
 stages:
   ingest:
-    cmd: uv run python -m src.data.ingest configs/yuvacik.yaml
+    # plain `python`: run as `uv run dvc repro` on the host, or inside the Airflow
+    # image where the project environment is first on PATH
+    cmd: python -m src.data.ingest configs/yuvacik.yaml
     deps:
       - data/raw
       - src/data/parser.py

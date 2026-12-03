@@ -17,6 +17,7 @@ dependencies = [
     "prometheus-client>=0.20",
     "fastapi>=0.110",
     "uvicorn>=0.30",
+    "psycopg2-binary>=2.9",
 ]
 
 [dependency-groups]

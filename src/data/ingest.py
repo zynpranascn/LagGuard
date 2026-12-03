@@ -1,13 +1,16 @@
 """Ingest step: parse -> validate -> write Parquet (Airflow task `ingest_and_validate`).
 
-Usage:  uv run python -m src.data.ingest configs/yuvacik.yaml
+Usage:  uv run python -m src.data.ingest configs/yuvacik.yaml [--source path/to/workbook.xlsx]
+
+A CRITICAL validation failure raises, so the process exits non-zero and the
+Airflow task fails: nothing is written and downstream training does not start (FR3).
 """
 
 from __future__ import annotations
 
+import argparse
 import glob
 import json
-import sys
 from pathlib import Path
 
 import yaml
@@ -16,13 +19,16 @@ from src.data.parser import load_schema, parse_workbook
 from src.data.validate import validate
 
 
-def run(config_path: str) -> Path:
+def run(config_path: str, source: str | None = None) -> Path:
     cfg = yaml.safe_load(open(config_path, encoding="utf-8"))
     schema = load_schema(cfg["schema"])
-    files = sorted(glob.glob(cfg["source"]))
-    if not files:
-        raise FileNotFoundError(f"No file matches {cfg['source']}")
-    src = files[-1]                                   # newest delivery
+    if source:
+        src = source
+    else:
+        files = sorted(glob.glob(cfg["source"]))
+        if not files:
+            raise FileNotFoundError(f"No file matches {cfg['source']}")
+        src = files[-1]                               # newest delivery
 
     res = parse_workbook(src, schema, cfg.get("sheet"))
     print(f"parsed {Path(src).name} / {res.sheet}: header row {res.header_row}, "
@@ -49,4 +55,8 @@ def run(config_path: str) -> Path:
 
 
 if __name__ == "__main__":
-    run(sys.argv[1] if len(sys.argv) > 1 else "configs/yuvacik.yaml")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("config", nargs="?", default="configs/yuvacik.yaml")
+    ap.add_argument("--source", default=None, help="workbook to ingest (default: newest match)")
+    a = ap.parse_args()
+    run(a.config, a.source)
