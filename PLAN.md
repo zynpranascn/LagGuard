@@ -51,10 +51,12 @@ değişimiyle 0.974 korelasyonlu (t-1→t ile 0.687): ertesi günün su bütçes
 **Bitti sayılır:** `curl localhost:8000/predict` gerçek tahmin döndürüyor.
 
 ### Gün 4 · 5 Ara (Cmt) — Airflow pipeline
-- [ ] Airflow docker-compose (LocalExecutor, Postgres), MLflow server konteyneri
-- [ ] DAG `ingest_and_validate` → `train_and_register` (mevcut fonksiyonları çağırır)
-- [ ] Kritik doğrulama hatası DAG'ı durdurur (bozuk dosya ile gösterim)
-- [ ] Ekran görüntüleri (DAG grafiği, MLflow ekranı) → rapor/demo için
+- [x] `compose.yaml`: Airflow 3.1 (LocalExecutor), PostgreSQL 16, MLflow server (Postgres backend), serve
+- [x] DAG `ingest_and_validate` → (asset) → `train_and_register`; 3 Ara'da yapıldı (1 gün önde)
+- [x] Kritik doğrulama hatası DAG'ı durdurur: sentetik bozuk dosya → `parse_and_validate` failed,
+      sonraki 2 görev upstream_failed, eğitim tetiklenmedi, veri MD5 değişmedi
+- [x] Temiz champion (git_dirty=False, commit 9d37262) Airflow ile kaydedildi; servis MLflow server'dan yüklüyor
+- [ ] Ekran görüntüleri: DAG Graph (yeşil `demo_ok` + kırmızı `demo_broken`), MLflow Models → reservoir
 
 **Bitti sayılır:** Airflow arayüzünde DAG baştan sona yeşil, yeni model MLflow'da.
 
