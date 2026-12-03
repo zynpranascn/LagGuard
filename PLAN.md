@@ -33,12 +33,12 @@ değişimiyle 0.974 korelasyonlu (t-1→t ile 0.687): ertesi günün su bütçes
 - [x] PR1: 5 koşu, MAE CV = 0.0 → geçti
 - [x] Sapanca: başlangıç öncesi 0 + `sapanca_active` göstergesi
 - [x] GitHub repo (public, rapor 6.3 ile uyumlu): https://github.com/zynpranascn/LagGuard — yalnızca kod, veri yok
-- [ ] Gece: Docker Desktop indirmesini başlat (iyi internet varsa)
+- [x] Docker Desktop indirildi ve kuruldu
 
 **Bitti sayılır:** `predict.py` kayıtlı modelden tahmin döndürüyor; kod GitHub'da.
 
 ### Gün 3 · 4 Ara (Cum) — Docker + tahmin servisi
-- [ ] Docker Desktop + WSL entegrasyonu, `.wslconfig` ile bellek 10 GB
+- [x] Docker Desktop 29.10.1 + Compose v5.8.1, Ubuntu WSL entegrasyonu, `.wslconfig` 10 GB / 4 CPU
 - [ ] FastAPI servisi: `/health`, `/predict`, `/model-info`
 - [ ] Dockerfile, `docker run` ile yerelde çalışır
 - [ ] Servis testi (TestClient)
