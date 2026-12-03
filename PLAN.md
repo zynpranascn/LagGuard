@@ -25,9 +25,13 @@ değişimiyle 0.974 korelasyonlu (t-1→t ile 0.687): ertesi günün su bütçes
 **Bitti sayılır:** Parquet var, testler geçiyor, 9 sonuç satırı MLflow'da.
 
 ### Gün 2 · 3 Ara (Per) — Model kaydı + GitHub
-- [ ] MLflow Model Registry: en iyi h=7 modeli `yuvacik-h7` adıyla kaydet, alias `champion`
-- [ ] `src/models/predict.py`: registry'den modeli yükleyip tahmin üret
-- [ ] Model testleri (çıktı [0,1] içinde, persistence'tan kötü değil)
+- [x] DVC: `dvc init`, `data/raw.dvc` + `dvc.yaml` ingest aşaması, yerel remote `~/dvc-storage` (repo dışı)
+- [x] MLflow'a her koşuda: veri MD5 (= DVC hash), Git commit, config + şema dosyası
+- [x] MLflow Model Registry: `reservoir` v1 → `challenger`, G2 geçti → ilk `champion`
+- [x] `src/models/predict.py`: `models:/reservoir@champion` yükleyip tahmin üretiyor
+- [x] Model testleri: [0,1], determinizm, kaydedilen artefakt = bellekteki model (16/16 test)
+- [x] PR1: 5 koşu, MAE CV = 0.0 → geçti
+- [x] Sapanca: başlangıç öncesi 0 + `sapanca_active` göstergesi
 - [ ] GitHub'da **private** repo, kod push (veri yok)
 - [ ] Gece: Docker Desktop indirmesini başlat (iyi internet varsa)
 

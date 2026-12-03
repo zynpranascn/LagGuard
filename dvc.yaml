@@ -1,0 +1,18 @@
+# Data versioning (report 6.3): the parsed snapshot is a DVC output; its MD5 in dvc.lock
+# is the dataset version that is logged to MLflow with every training run.
+# Raw workbooks are tracked by data/raw.dvc. The DVC remote is a local folder outside
+# the repository (configured in .dvc/config.local, never committed).
+stages:
+  ingest:
+    cmd: uv run python -m src.data.ingest configs/yuvacik.yaml
+    deps:
+      - data/raw
+      - src/data/parser.py
+      - src/data/validate.py
+      - src/data/ingest.py
+      - schemas/yuvacik_schema.yaml
+      - configs/yuvacik.yaml
+    outs:
+      - data/processed/yuvacik.parquet
+      - data/processed/yuvacik_validation.json:
+          cache: false

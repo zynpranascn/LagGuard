@@ -40,4 +40,10 @@ label_delay:
   mode: fixed                       # or: {mode: uniform, low: 1, high: 30}
   days: 7
 
+mlflow:
+  tracking_uri: sqlite:///mlflow.db  # local until the PostgreSQL container (day 4)
+  experiment: yuvacik
+  model_name: reservoir              # models:/reservoir@champion (report 6.4)
+  register_model: xgboost
+
 seed: 42

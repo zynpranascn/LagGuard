@@ -1,0 +1,39 @@
+schema: '2.0'
+stages:
+  ingest:
+    cmd: uv run python -m src.data.ingest configs/yuvacik.yaml
+    deps:
+    - path: configs/yuvacik.yaml
+      hash: md5
+      md5: 3f74be6098a10c90d0e65a7ea4653c4f
+      size: 1312
+    - path: data/raw
+      hash: md5
+      md5: 5adbb90f8c3917ed6e5b27f6b1d95c93.dir
+      size: 3660092
+      nfiles: 2
+    - path: schemas/yuvacik_schema.yaml
+      hash: md5
+      md5: 2fdb8db7e02893e3543f6f54f0ac5cef
+      size: 3785
+    - path: src/data/ingest.py
+      hash: md5
+      md5: be0e52cc33fc8dac12b1527959636aed
+      size: 1815
+    - path: src/data/parser.py
+      hash: md5
+      md5: e5c8c1dcb469b9daa6a7b84c5fa61ca7
+      size: 4751
+    - path: src/data/validate.py
+      hash: md5
+      md5: 26b62b402bf10560d08c67c5acd455ec
+      size: 4045
+    outs:
+    - path: data/processed/yuvacik.parquet
+      hash: md5
+      md5: 6615174cede60940b1178bcfc4ac3366
+      size: 912262
+    - path: data/processed/yuvacik_validation.json
+      hash: md5
+      md5: c42af69f2a9b89323965c5d1c298f3a8
+      size: 1079
