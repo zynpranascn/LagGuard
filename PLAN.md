@@ -39,9 +39,14 @@ değişimiyle 0.974 korelasyonlu (t-1→t ile 0.687): ertesi günün su bütçes
 
 ### Gün 3 · 4 Ara (Cum) — Docker + tahmin servisi
 - [x] Docker Desktop 29.10.1 + Compose v5.8.1, Ubuntu WSL entegrasyonu, `.wslconfig` 10 GB / 4 CPU
-- [ ] FastAPI servisi: `/health`, `/predict`, `/model-info`
-- [ ] Dockerfile, `docker run` ile yerelde çalışır
-- [ ] Servis testi (TestClient)
+- [x] FastAPI servisi: `/health`, `/predict`, `/model-info`, `/metrics`; tahmin günlüğü (Tablo 17)
+- [x] Dockerfile + `compose.serving.yaml`, konteynerde çalışıyor (p50 15 ms, p95 17 ms; 50 istek)
+- [x] Servis testleri (TestClient, sahte model) — toplam 26/26 test
+- [x] Airflow 3.1.0, PostgreSQL 16, python:3.12-slim imajları önceden indirildi
+
+**Bulgu (rapora girecek):** Uçtan uca konteyner testi bir eğitim–servis kayması yakaladı
+(`sapanca_active` eğitimde tam sayı, serviste ondalık). Tüm özellikler float64 yapıldı + test eklendi.
+**Not:** Servis imajı 2.5 GB (mlflow + dvc + scipy). Gün 7'de sade bir serving bağımlılık grubu ile küçültülebilir.
 
 **Bitti sayılır:** `curl localhost:8000/predict` gerçek tahmin döndürüyor.
 
