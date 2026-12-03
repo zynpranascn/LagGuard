@@ -1,0 +1,14 @@
+.git
+.dvc
+.venv
+data
+mlruns
+mlartifacts
+mlflow.db
+outputs
+notebooks
+tests
+**/__pycache__
+*.xlsx
+*.parquet
+.env

@@ -1,6 +1,8 @@
 # --- Institutional data: NEVER commit (İSAŞ permission, academic use only) ---
 data/raw/
 data/processed/
+data/predictions/
+*.db
 *.xlsx
 *.parquet
 

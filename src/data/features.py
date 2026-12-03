@@ -60,7 +60,7 @@ def build_features(df: pd.DataFrame, cfg: dict, horizon: int | None = None) -> p
         sap = d["sapanca_transfer_m3d"]
         start = sap.first_valid_index()
         active = (d.index >= start) if start is not None else np.zeros(len(d), bool)
-        f["sapanca_active"] = np.asarray(active, dtype="int8")
+        f["sapanca_active"] = np.asarray(active, dtype="float64")
         f["sapanca_sum7"] = sap.fillna(0).shift(1).rolling(7, min_periods=1).sum()
 
     doy = f.index.day_of_year

@@ -8,6 +8,7 @@ import mlflow.pyfunc
 import numpy as np
 import pandas as pd
 import pytest
+from mlflow.models import infer_signature
 
 from src.data.features import build_features, feature_columns
 from src.data.split import chronological_split
@@ -49,9 +50,18 @@ def test_training_is_deterministic_and_valid(parts, name):
 def test_saved_artefact_matches_memory(parts, tmp_path):
     tr, va, cols = parts
     model = fit_forecaster("xgboost", tr, cols, 7, seed=42)
-    mlflow.pyfunc.save_model(tmp_path / "m", python_model=model, code_paths=["src"])
+    sig = infer_signature(va[cols], model.predict(None, va))
+    mlflow.pyfunc.save_model(tmp_path / "m", python_model=model, code_paths=["src"], signature=sig)
     loaded = mlflow.pyfunc.load_model(str(tmp_path / "m"))
     np.testing.assert_allclose(loaded.predict(va[cols]), model.predict(None, va))
+    # training-serving skew: the service sends every feature as float64
+    served = va[cols].astype("float64")
+    np.testing.assert_allclose(loaded.predict(served), model.predict(None, va))
+
+
+def test_all_features_are_float(parts):
+    tr, _, cols = parts
+    assert all(str(t) == "float64" for t in tr[cols].dtypes), tr[cols].dtypes.to_dict()
 
 
 def test_sapanca_indicator(parts):
