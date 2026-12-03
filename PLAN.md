@@ -56,7 +56,8 @@ değişimiyle 0.974 korelasyonlu (t-1→t ile 0.687): ertesi günün su bütçes
 - [x] Kritik doğrulama hatası DAG'ı durdurur: sentetik bozuk dosya → `parse_and_validate` failed,
       sonraki 2 görev upstream_failed, eğitim tetiklenmedi, veri MD5 değişmedi
 - [x] Temiz champion (git_dirty=False, commit 9d37262) Airflow ile kaydedildi; servis MLflow server'dan yüklüyor
-- [ ] Ekran görüntüleri: DAG Graph (yeşil `demo_ok` + kırmızı `demo_broken`), MLflow Models → reservoir
+- [x] Ekran görüntüleri → `Belgeler\LagGuard-ekran` (Şekil 6: Airflow yeşil+kırmızı koşu;
+      Şekil 7: MLflow reservoir v1 alias + soy etiketleri; Tablo 26 kaynağı: Runs MAE sıralı)
 
 **Bitti sayılır:** Airflow arayüzünde DAG baştan sona yeşil, yeni model MLflow'da.
 
