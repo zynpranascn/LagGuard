@@ -4,6 +4,9 @@
                                  false-alarm rate, escalations, compute time (mean, sd over seeds)
   outputs/replay/h2_p3_vs_p2.csv per delay: retrains / unnecessary P3 vs P2 and the
                                  paired block-bootstrap CI of the MAE difference per seed
+  outputs/replay/pairs.csv       paired comparisons (B - A) per delay and seed: block-bootstrap
+                                 CI and Diebold-Mariano test (report 8.8)
+  outputs/replay/pairs_summary.csv  the same, aggregated over seeds
   outputs/figures/*.png
 
 Usage:  uv run python -m src.monitoring.summarize
@@ -18,18 +21,20 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
-import matplotlib.dates as mdates  # noqa: E402
-import matplotlib.pyplot as plt  # noqa: E402
-import matplotlib.ticker  # noqa: E402
-import numpy as np  # noqa: E402
-import pandas as pd  # noqa: E402
-import yaml  # noqa: E402
+import matplotlib.dates as mdates
+import matplotlib.pyplot as plt
+import matplotlib.ticker
+import numpy as np
+import pandas as pd
+import yaml
 
-from src.monitoring.compare import load_errors  # noqa: E402
-from src.monitoring.plots import BLUE, GRID, INK, INK2  # noqa: E402,F401
-from src.monitoring.stats import block_bootstrap_mean_ci  # noqa: E402
+from src.monitoring.compare import load_errors
+from src.monitoring.plots import BLUE, GRID, INK, INK2
+from src.monitoring.stats import block_bootstrap_mean_ci, diebold_mariano
 
 ORDER = ["P0", "P1", "P2", "P3", "P3-G", "P4"]
+PAIRS = [("P0", "P1"), ("P0", "P2"), ("P0", "P3"), ("P2", "P3"), ("P3-G", "P3"), ("P3", "P4")]
+SAPANCA = pd.Timestamp("2011-12-12")
 DELAYS = ["d0", "d1", "d7", "d30", "du1-30"]
 GREY = "#9c9c9c"
 
@@ -67,14 +72,58 @@ def h2(root: Path, runs: pd.DataFrame, block: int) -> pd.DataFrame:
             e3, e2 = e3.align(e2, join="inner")
             ok = e3.notna() & e2.notna()
             lo, hi = block_bootstrap_mean_ci((e3 - e2)[ok].to_numpy(), block, seed=s)
+            dm, p_dm = diebold_mariano(e3[ok].to_numpy(), e2[ok].to_numpy(), block)
             r3 = runs.query("policy=='P3' and delay==@d and seed==@s").iloc[0]
             r2 = runs.query("policy=='P2' and delay==@d and seed==@s").iloc[0]
             rows.append({"delay": d, "seed": s, "mae_P3": r3["mae"], "mae_P2": r2["mae"],
                          "diff_P3_minus_P2": float((e3 - e2)[ok].mean()), "ci_lo": lo, "ci_hi": hi,
                          "retrains_P3": r3["n_retrains"], "retrains_P2": r2["n_retrains"],
                          "unnecessary_P3": r3["n_unnecessary"], "unnecessary_P2": r2["n_unnecessary"],
-                         "P3_significantly_worse": lo > 0})
+                         "P3_significantly_worse": lo > 0, "dm_stat": dm, "dm_p": p_dm})
     return pd.DataFrame(rows)
+
+
+def _run_delay(runs: pd.DataFrame, policy: str, d: str) -> str | None:
+    """P0 and P4 do not depend on the delay: their runs are stored under one delay."""
+    have = set(runs.loc[runs["policy"] == policy, "delay"])
+    return d if d in have else (next(iter(have)) if len(have) == 1 else None)
+
+
+def pairs(root: Path, runs: pd.DataFrame, block: int) -> pd.DataFrame:
+    """Paired comparisons B - A on the same origins: block-bootstrap CI and DM test."""
+    rows = []
+    for a, b in PAIRS:
+        for d in ["d1", "d7", "d30", "du1-30"]:
+            da, db = _run_delay(runs, a, d), _run_delay(runs, b, d)
+            if da is None or db is None:
+                continue
+            seeds = sorted(set(runs.query("policy==@a and delay==@da")["seed"]) &
+                           set(runs.query("policy==@b and delay==@db")["seed"]))
+            for s in seeds:
+                ea, eb = load_errors(root, a, da, s), load_errors(root, b, db, s)
+                ea, eb = ea.align(eb, join="inner")
+                ok = ea.notna() & eb.notna()
+                diff = (eb - ea)[ok].to_numpy()
+                lo, hi = block_bootstrap_mean_ci(diff, block, seed=s)
+                dm, p_dm = diebold_mariano(eb[ok].to_numpy(), ea[ok].to_numpy(), block)
+                rows.append({"a": a, "b": b, "delay": d, "seed": s, "mae_a": ea[ok].mean(),
+                             "mae_b": eb[ok].mean(), "diff_b_minus_a": diff.mean(),
+                             "ci_lo": lo, "ci_hi": hi, "dm_stat": dm, "dm_p": p_dm})
+    return pd.DataFrame(rows)
+
+
+def pairs_summary(pp: pd.DataFrame) -> pd.DataFrame:
+    if pp.empty:
+        return pp
+    g = pp.groupby(["a", "b", "delay"], sort=False)
+    return g.agg(n_seeds=("seed", "nunique"), diff_mean=("diff_b_minus_a", "mean"),
+                 ci_b_worse=("ci_lo", lambda x: int((x > 0).sum())),
+                 ci_b_better=("ci_hi", lambda x: int((x < 0).sum())),
+                 dm_sig_b_worse=("dm_p", lambda x: int(((x < 0.05) &
+                                 (pp.loc[x.index, "dm_stat"] > 0)).sum())),
+                 dm_sig_b_better=("dm_p", lambda x: int(((x < 0.05) &
+                                  (pp.loc[x.index, "dm_stat"] < 0)).sum())),
+                 dm_p_median=("dm_p", "median")).reset_index()
 
 
 def _style():
@@ -115,6 +164,64 @@ def fig_policy_tradeoff(t: pd.DataFrame, out: Path):
                  "(P0 and P4 do not depend on the delay)", x=0.01, ha="left",
                  fontsize=10, fontweight="bold")
     fig.tight_layout()
+    fig.savefig(out, dpi=200)
+    plt.close(fig)
+
+
+def fig_rolling_mae(root: Path, runs: pd.DataFrame, out: Path, delay: str = "d7",
+                    window: int = 180, events_seed: int = 42):
+    """Report 9.3: rolling MAE of each policy over 2010-2023 (mean over seeds),
+    LagGuard retraining events and the start of the Sapanca transfer."""
+    _style()
+    fig, (ax, axe) = plt.subplots(2, 1, figsize=(10, 4.8), sharex=True,
+                                  gridspec_kw={"height_ratios": [5, 1]})
+    end_labels = []
+    for p in ORDER:
+        d = _run_delay(runs, p, delay)
+        if d is None:
+            continue
+        seeds = sorted(runs.query("policy==@p and delay==@d")["seed"])
+        e = pd.concat([load_errors(root, p, d, s) for s in seeds], axis=1).mean(axis=1)
+        r = e.rolling(f"{window}D", min_periods=window // 2).mean()
+        col, lw, z = {"P0": (INK, 1.6, 3), "P3": (BLUE, 1.6, 4)}.get(p, (GREY, 0.8, 2))
+        ax.plot(r.index, r.to_numpy(), color=col, lw=lw, zorder=z)
+        end_labels.append((float(r.dropna().iloc[-1]), p, col))
+    # direct labels at the right edge, nudged apart so they do not overlap
+    end_labels.sort()
+    ylim = ax.get_ylim()
+    gap = (ylim[1] - ylim[0]) * 0.045
+    last = -np.inf
+    for y, p, col in end_labels:
+        y = max(y, last + gap)
+        last = y
+        ax.text(1.005, y, p, transform=ax.get_yaxis_transform(), va="center", fontsize=8,
+                color=col, fontweight="bold" if col != GREY else "normal")
+    for a in (ax, axe):
+        a.axvline(SAPANCA, color=INK2, lw=0.9, ls="--")
+    ax.text(SAPANCA, 1.0, " Sapanca transfer starts", transform=ax.get_xaxis_transform(),
+            va="top", fontsize=8, color=INK2)
+    ax.set_ylabel(f"MAE, trailing {window} days")
+    ax.set_ylim(bottom=0)
+    n_seeds = runs.loc[(runs["policy"] == "P3") & (runs["delay"] == delay), "seed"].nunique()
+    ax.set_title(f"Rolling forecast error per policy (label delay {delay[1:]} days, "
+                 f"mean of {n_seeds} seeds)")
+    ev = root / f"P3_{delay}_s{events_seed}" / "events.csv"
+    if ev.exists():
+        e = pd.read_csv(ev, parse_dates=["t"])
+        rt = e[e["event"] == "retrain"]
+        prom = rt[rt["promoted"].astype(str) == "True"]
+        rej = rt[rt["promoted"].astype(str) != "True"]
+        axe.scatter(rej["t"], [0] * len(rej), marker="|", s=120, color=GREY, lw=1.4)
+        axe.scatter(prom["t"], [0] * len(prom), marker="|", s=120, color=BLUE, lw=2.2)
+        axe.text(1.005, 0, f"P3 retrainings (seed {events_seed}):\npromoted {len(prom)}, "
+                 f"rejected {len(rej)}", transform=axe.get_yaxis_transform(), va="center",
+                 fontsize=8, color=INK2)
+    axe.set_yticks([])
+    axe.set_ylim(-1, 1)
+    axe.grid(axis="y", visible=False)
+    axe.xaxis.set_major_locator(mdates.YearLocator(2))
+    axe.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+    fig.tight_layout(rect=(0, 0, 0.84, 1))
     fig.savefig(out, dpi=200)
     plt.close(fig)
 
@@ -187,9 +294,14 @@ def main():
     t.to_csv(root / "table28.csv", index=False)
     hh = h2(root, runs, cfg["horizon"])
     hh.to_csv(root / "h2_p3_vs_p2.csv", index=False)
+    pp = pairs(root, runs, cfg["horizon"])
+    pp.to_csv(root / "pairs.csv", index=False)
+    ps = pairs_summary(pp)
+    ps.to_csv(root / "pairs_summary.csv", index=False)
     figs = Path("outputs/figures")
     figs.mkdir(parents=True, exist_ok=True)
     fig_policy_tradeoff(t, figs / "policies_mae_retrains.png")
+    fig_rolling_mae(root, runs, figs / "rolling_mae_policies_d7.png")
     if (root / "P3_d7_s42").exists():
         fig_lagguard_timeline(root / "P3_d7_s42", cfg, figs / "lagguard_timeline_P3_d7_s42.png")
     with pd.option_context("display.float_format", "{:.4f}".format, "display.width", 200):
@@ -202,6 +314,8 @@ def main():
                 {"diff_P3_minus_P2": "mean", "retrains_P3": "mean", "retrains_P2": "mean",
                  "unnecessary_P3": "mean", "unnecessary_P2": "mean",
                  "P3_significantly_worse": "sum"}).to_string())
+        print()
+        print(ps.to_string(index=False))
     print(f"{len(runs)} runs summarised -> {root}/table28.csv, h2_p3_vs_p2.csv, {figs}")
 
 
