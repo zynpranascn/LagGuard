@@ -25,8 +25,12 @@ monitoring:
   w_cur: 90
   reference: same_calendar_period
 
-lagguard:                           # initial values; calibrated on 2009 (Section 8.5)
-  tau_D: 0.2
+lagguard:                           # initial values; tau_D/tau_P calibrated on 2009 (Section 8.5)
+  # Calibrated 2026-12-04 (src/monitoring/calibrate.py, outputs/calibration/calibration_2009.json):
+  # 40 weekly checks in 2009, W_cur = 90. Initial thresholds (0.2 / 0.2) alarmed on 100% of
+  # checks; calibrated thresholds alarm on 2.5% (PR6 target <= 5%). FROZEN before evaluation.
+  tau_D: 0.86                       # initial 0.2
+  tau_P: 3.24                       # PSI of the prediction stream; initial 0.2
   tau_L: 0.5
   delta_P: 0.10
   T_max: 30

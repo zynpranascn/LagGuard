@@ -15,24 +15,9 @@ import argparse
 import json
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
-
-def block_bootstrap_mean_ci(x: np.ndarray, block: int, n_boot: int = 2000, seed: int = 0,
-                            level: float = 0.95) -> tuple[float, float]:
-    """Moving-block bootstrap CI of the mean of a (autocorrelated) series."""
-    x = np.asarray(x, float)
-    n = len(x)
-    if n < block:
-        raise ValueError("series shorter than one block")
-    rng = np.random.default_rng(seed)
-    n_blocks = int(np.ceil(n / block))
-    starts = rng.integers(0, n - block + 1, size=(n_boot, n_blocks))
-    idx = (starts[..., None] + np.arange(block)).reshape(n_boot, -1)[:, :n]
-    means = x[idx].mean(axis=1)
-    a = (1 - level) / 2
-    return float(np.quantile(means, a)), float(np.quantile(means, 1 - a))
+from src.monitoring.stats import block_bootstrap_mean_ci  # noqa: F401 (re-export)
 
 
 def load_errors(root: Path, policy: str, delay: str, seed: int) -> pd.Series:

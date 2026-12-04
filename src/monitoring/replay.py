@@ -1,22 +1,28 @@
-"""Historical replay 2010-2023 under label delay (report 5.6, Section 8).
+"""Historical replay 2010-2023 under label delay (report 5.4-5.7, Section 8).
 
 The replay walks forward in time. At each decision time t (weekly checks plus any
 times the policy schedules):
 
   1. monitor  W_cur = [t - w_cur, t) against the seasonally matched reference of
               the current champion: D(t) (KS + PSI over features), PSI of the
-              prediction stream, labelled MAE in W_cur (only labels with a(t) <= t)
-  2. decide   the policy maps that state to NO-OP / RETRAIN
-  3. retrain  expanding window over the labels visible at t; the last `eval_window`
-              labelled days are held out (training targets end before them)
+              prediction stream; labelled errors (only labels with a(t) <= t),
+              label coverage and MAE_ref
+  2. decide   the policy maps that state to NO-OP / WATCH / RETRAIN / ESCALATE
+  3. retrain  RETRAIN or ESCALATE (simulated operator approves): expanding window
+              over the labels visible at t; the last `eval_window` labelled
+              forecasts are held out; gated policies apply G1-G6 before promotion
   4. forecast origins in [t, next decision time) with the (possibly new) champion
 
+MAE_ref (Eq. 8) is the MAE of out-of-sample forecasts in the same calendar window of
+earlier years whose labels have arrived by t (the 2009 validation forecasts of v0,
+then the replay's own forecasts). In-sample errors on the champion's training rows
+would be optimistic and make every routine check look like a degradation.
+
 ADWIN (delta = 0.002) runs afterwards over the prediction stream (in time order)
-and over the absolute-error stream (in label ARRIVAL order, i.e. as the system
-would have seen it).
+and over the absolute-error stream (in label ARRIVAL order).
 
 Usage:
-  uv run python -m src.monitoring.replay configs/yuvacik.yaml --policy P0 P1 --delay 7
+  uv run python -m src.monitoring.replay configs/yuvacik.yaml --policy P0 P3 --delay 7 30
 """
 
 from __future__ import annotations
@@ -32,12 +38,15 @@ import numpy as np
 import pandas as pd
 import yaml
 
+from src.controller.gate import evaluate_gate
+from src.controller.lagguard import LagGuardInputs
 from src.monitoring.drift import AdwinMonitor, feature_drift, psi
 from src.monitoring.labels import LabelStore, arrival_dates, delay_label
-from src.monitoring.policies import RETRAIN, Policy, make_policy
+from src.monitoring.policies import ESCALATE, RETRAIN, WATCH, Policy, make_policy
 from src.monitoring.reference import seasonal_reference_mask
 
 NOT_MONITORED = ("doy_sin", "doy_cos")  # calendar encodings: shift by design
+YEAR = pd.DateOffset(years=1)
 
 
 @dataclass
@@ -48,7 +57,6 @@ class Champion:
     train_start: pd.Timestamp
     train_end: pd.Timestamp       # last training origin (bounds the reference window)
     n_train: int
-    mae_ref: float                # MAE on its held-out window (the 2009 year for v0)
 
 
 @dataclass
@@ -81,112 +89,164 @@ def retrain_split(f: pd.DataFrame, visible: pd.Series, start: pd.Timestamp, eval
     return tr, ev
 
 
+def monitor(f: pd.DataFrame, t: pd.Timestamp, w_cur: int, champ: Champion, pred: pd.Series,
+            monitored: list[str], alpha: float = 0.05, psi_threshold: float = 0.2):
+    """D(t) over features and PSI of the prediction stream for W_cur = [t - w_cur, t)."""
+    cur = f.loc[(f.index >= t - pd.Timedelta(days=w_cur)) & (f.index < t)]
+    ref = f.loc[seasonal_reference_mask(f.index, t, w_cur, champ.train_start,
+                                        champ.train_end).to_numpy()]
+    dr = feature_drift(ref, cur, monitored, alpha, psi_threshold)
+    p_cur = pred.loc[cur.index].dropna().to_numpy()
+    psi_pred = psi(champ.model.predict(None, ref), p_cur) if len(ref) and len(p_cur) else np.nan
+    return dr, float(psi_pred), len(ref)
+
+
+def seasonal_window_mask(index: pd.DatetimeIndex, t: pd.Timestamp, w_cur: int,
+                         first: pd.Timestamp) -> np.ndarray:
+    """Origins in the same calendar window as [t - w_cur, t) in every earlier year >= first."""
+    start, end = t - pd.Timedelta(days=w_cur), t
+    m = np.zeros(len(index), bool)
+    k = 1
+    while end - k * YEAR > first:
+        m |= (index >= start - k * YEAR) & (index < end - k * YEAR)
+        k += 1
+    return m
+
+
 def run_replay(f: pd.DataFrame, cols: list[str], policy: Policy, fit: Callable,
                init_train: tuple[str, str], init_val: tuple[str, str],
                replay: tuple[str, str], delay="7", seed: int = 42,
                check_every: int = 7, w_cur: int = 90, eval_window: int = 30,
-               tau_D: float = 0.2, psi_threshold: float = 0.2, alpha: float = 0.05,
-               adwin_delta: float = 0.002, min_train: int = 365,
+               tau_D: float = 0.2, tau_P: float = 0.2, psi_threshold: float = 0.2,
+               alpha: float = 0.05, adwin_delta: float = 0.002, min_train: int = 365,
+               epsilon: float = 0.02, block: int = 7, lineage: dict | None = None,
                log: Callable = print) -> ReplayResult:
     """`f`: feature frame indexed by origin date (build_features). `fit(train_df, seed)`
     returns a model with .predict(None, df). `seed` drives both the model and the
-    random label delay, so different seeds give genuinely different replays."""
+    random label delay, so different seeds give genuinely different replays.
+    `tau_D`, `tau_P` only label checks as high-drift for reporting; the policy
+    applies its own (identical, from config) thresholds."""
     t_wall = time.perf_counter()
     f = f.copy()
     f["arrival"] = arrival_dates(f["target_date"], delay, seed)
     store = LabelStore(f.rename(columns={"target": "y_true"})[["target_date", "y_true", "arrival"]])
     monitored = [c for c in cols if c not in NOT_MONITORED]
+    lineage = lineage or {}
 
     r0, r1 = pd.Timestamp(replay[0]), pd.Timestamp(replay[1])
     s0, s1 = pd.Timestamp(init_train[0]), pd.Timestamp(init_train[1])
+    v0 = pd.Timestamp(init_val[0])
     in_replay = (f.index >= r0) & (f.index <= r1) & (f["target_date"] <= r1)
 
-    # initial champion v0: trained on the training years, MAE_ref on the validation year
     tr0 = f.loc[(f.index >= s0) & (f["target_date"] <= s1) & f["target"].notna() & f["y_now"].notna()]
-    m0 = fit(tr0, seed)
-    v0, v1 = pd.Timestamp(init_val[0]), pd.Timestamp(init_val[1])
-    va = f.loc[(f.index >= v0) & (f.index <= v1) & (f["target_date"] <= v1)
-               & f["target"].notna() & f["y_now"].notna()]
-    champ = Champion(m0, 0, s1, s0, tr0.index.max(), len(tr0),
-                     _mae(va["target"].to_numpy(), m0.predict(None, va)))
+    champ = Champion(fit(tr0, seed), 0, s1, s0, tr0.index.max(), len(tr0))
 
     pred = pd.Series(np.nan, index=f.index)
     version = pd.Series(np.nan, index=f.index)
+    y = f["target"].to_numpy()
+    arrival = f["arrival"].to_numpy()
+    idx = f.index
 
     def forecast(a, b):
-        idx = (f.index >= a) & (f.index < b)
-        if idx.any():
-            pred[idx] = champ.model.predict(None, f.loc[idx])
-            version[idx] = champ.version
+        m = (idx >= a) & (idx < b)
+        if m.any():
+            pred[m] = champ.model.predict(None, f.loc[m])
+            version[m] = champ.version
 
     times = set(pd.date_range(r0, r1, freq=f"{check_every}D"))
     times |= set(policy.extra_times(r0, r1))
     times = sorted(times) + [r1 + pd.Timedelta(days=1)]
-    forecast(r0 - pd.Timedelta(days=w_cur), r0)       # warm-up so W_cur is full at the first check
+    forecast(v0, r0)        # validation year (out-of-sample for v0) + warm-up of W_cur
 
-    checks, events = [], []
-    last_retrain = r0
+    checks, events, retrains = [], [], []
+    last_retrain = champ.trained_at
     for i, t in enumerate(times[:-1]):
-        # ---- 1. monitor ----
-        cur = f.loc[(f.index >= t - pd.Timedelta(days=w_cur)) & (f.index < t)]
-        ref_mask = seasonal_reference_mask(f.index, t, w_cur, champ.train_start, champ.train_end)
-        ref = f.loc[ref_mask.to_numpy()]
-        dr = feature_drift(ref, cur, monitored, alpha, psi_threshold)
-        psi_pred = psi(champ.model.predict(None, ref), pred.loc[cur.index].to_numpy()) if len(ref) else np.nan
-        y_vis = store.y_true_asof(t).loc[cur.index].to_numpy()
-        n_lab = int((~np.isnan(y_vis)).sum())
-        mae_cur = _mae(y_vis, pred.loc[cur.index].to_numpy())
-        state = {"D": dr.D, "psi_pred": psi_pred, "mae_cur": mae_cur, "n_lab": n_lab,
-                 "coverage": store.coverage(t, t - pd.Timedelta(days=w_cur)),
-                 "mae_ref": champ.mae_ref, "last_retrain": last_retrain, "champion": champ.version}
-        high = bool(dr.D >= tau_D or (not np.isnan(psi_pred) and psi_pred > psi_threshold))
+        # ---- 1. monitor (only what is known at t) ----
+        dr, psi_pred, n_ref = monitor(f, t, w_cur, champ, pred, monitored, alpha, psi_threshold)
+        abs_err = np.abs(pred.to_numpy() - y)
+        known = (arrival <= np.datetime64(t)) & ~np.isnan(abs_err)
+        ref_m = seasonal_window_mask(idx, t, w_cur, v0) & known
+        mae_ref = float(abs_err[ref_m].mean()) if ref_m.any() else float("nan")
+
+        def errors_since(s, _t=t, _e=abs_err, _k=known):
+            return _e[_k & (idx >= s) & (idx < _t)]
+
+        def coverage_since(s, _t=t):
+            return store.coverage(_t, s)
+
+        x = LagGuardInputs(t, last_retrain, dr.D, psi_pred, mae_ref, errors_since, coverage_since)
+        high = bool(dr.D >= tau_D or (np.isfinite(psi_pred) and psi_pred > tau_P))
+        e_cur = errors_since(t - pd.Timedelta(days=w_cur))
 
         # ---- 2. decide ----
-        action = policy.decide(t, state)
+        dec = policy.decide(x)
         checks.append({"t": t, "D": dr.D, "n_flagged": len(dr.flagged), "m": dr.m,
                        "flagged": ",".join(dr.flagged), "psi_pred": psi_pred, "high_drift": high,
-                       "n_ref": len(ref), "n_lab": n_lab, "coverage": state["coverage"],
-                       "mae_cur": mae_cur, "mae_ref": champ.mae_ref,
-                       "champion": champ.version, "action": action})
+                       "n_ref": n_ref, "n_lab": len(e_cur),
+                       "mae_cur": float(e_cur.mean()) if len(e_cur) else np.nan,
+                       "mae_ref": mae_ref, "champion": champ.version,
+                       "action": dec.action, "reason": dec.reason,
+                       **{k: v for k, v in dec.info.items() if k != "t_watch"},
+                       "t_watch": dec.info.get("t_watch")})
 
-        # ---- 3. retrain ----
-        if action == RETRAIN:
+        # ---- 3. retrain (ESCALATE: the simulated operator approves) ----
+        if dec.action in (RETRAIN, ESCALATE):
             tr, ev = retrain_split(f, store.visible(t), s0, eval_window)
             if len(tr) < min_train or len(ev) < eval_window:
-                events.append({"t": t, "event": "retrain_skipped", "n_train": len(tr)})
-                forecast(t, times[i + 1])
-                continue
-            assert (tr["arrival"] <= t).all() and (ev["arrival"] <= t).all(), "label leak"
-            t_fit = time.perf_counter()
-            new = fit(tr, seed)
-            fit_s = time.perf_counter() - t_fit
-            y_ev = ev["target"].to_numpy()
-            mae_new, mae_old = _mae(y_ev, new.predict(None, ev)), _mae(y_ev, champ.model.predict(None, ev))
-            promoted = not policy.gated               # P1: promoted without a gate
-            events.append({"t": t, "event": "retrain", "new_version": champ.version + 1,
-                           "n_train": len(tr), "train_end": tr["target_date"].max(),
-                           "eval_start": ev.index.min(), "eval_end": ev.index.max(),
-                           "mae_new": mae_new, "mae_old": mae_old, "promoted": promoted,
-                           "fit_seconds": fit_s})
-            if promoted:
-                champ = Champion(new, champ.version + 1, t, s0, tr.index.max(),
-                                 len(tr), mae_new)
-            last_retrain = t
+                events.append({"t": t, "event": "retrain_skipped", "action": dec.action,
+                               "n_train": len(tr)})
+            else:
+                assert (tr["arrival"] <= t).all() and (ev["arrival"] <= t).all(), "label leak"
+                t_fit = time.perf_counter()
+                new = fit(tr, seed)
+                fit_s = time.perf_counter() - t_fit
+                t_gate = time.perf_counter()
+                gate = evaluate_gate(new, champ.model, ev, schema_ok=True, lineage=lineage,
+                                     refit=(lambda: fit(tr, seed)) if policy.gated else None,
+                                     epsilon=epsilon, block=block, seed=seed)
+                gate_s = time.perf_counter() - t_gate
+                promoted = gate.passed if policy.gated else True
+                events.append({"t": t, "event": "retrain", "action": dec.action,
+                               "reason": dec.reason, "new_version": champ.version + 1,
+                               "n_train": len(tr), "train_end": tr["target_date"].max(),
+                               "eval_start": ev.index.min(), "eval_end": ev.index.max(),
+                               "mae_new": gate.details["mae_challenger"],
+                               "mae_old": gate.details["mae_champion"],
+                               "gate_passed": gate.passed, "gate_failed": ",".join(gate.failed),
+                               "g6_ci_hi": gate.details["diff_ci_hi"],
+                               "promoted": promoted, "fit_seconds": fit_s,
+                               "gate_seconds": gate_s})
+                retrains.append((t, champ.model, new, promoted))
+                if promoted:
+                    champ = Champion(new, champ.version + 1, t, s0, tr.index.max(), len(tr))
+            last_retrain = t                         # cooldown after every retraining
 
         # ---- 4. forecast until the next decision ----
         forecast(t, times[i + 1])
         if i % 100 == 0:
             log(f"  {policy.name} {t.date()}  D={dr.D:.2f}  psi_pred={psi_pred:.3f}  "
-                f"champion=v{champ.version}")
+                f"action={dec.action}  champion=v{champ.version}")
 
     preds = pd.DataFrame({"target_date": f["target_date"], "arrival": f["arrival"],
                           "y_true": f["target"], "y_pred": pred, "model_version": version}
                          ).loc[in_replay]
     preds.index.name = "origin"
     checks = pd.DataFrame(checks)
-    events = pd.DataFrame(events, columns=["t", "event", "new_version", "n_train", "train_end",
-                                           "eval_start", "eval_end", "mae_new", "mae_old",
-                                           "promoted", "fit_seconds"])
+    events = pd.DataFrame(events, columns=[
+        "t", "event", "action", "reason", "new_version", "n_train", "train_end", "eval_start",
+        "eval_end", "mae_new", "mae_old", "gate_passed", "gate_failed", "g6_ci_hi", "promoted",
+        "fit_seconds", "gate_seconds", "improved_next90", "unnecessary"])
+
+    # ---- unnecessary retrainings (Table 23): rejected, or no MAE gain on the next 90 days
+    events["improved_next90"] = events["improved_next90"].astype(object)
+    events["unnecessary"] = events["unnecessary"].astype(object)
+    rt_rows = events.index[events["event"] == "retrain"]
+    for row, (t, old, new, promoted) in zip(rt_rows, retrains):
+        nxt = f.loc[(idx >= t) & (idx < t + pd.Timedelta(days=90)) & in_replay & f["target"].notna()]
+        improved = bool(len(nxt)) and _mae(nxt["target"].to_numpy(), new.predict(None, nxt)) < \
+            _mae(nxt["target"].to_numpy(), old.predict(None, nxt))
+        events.at[row, "improved_next90"] = bool(improved)
+        events.at[row, "unnecessary"] = bool((not promoted) or (not improved))
 
     # ---- ADWIN, post hoc on the two streams ----
     ad_pred, ad_err = AdwinMonitor(adwin_delta), AdwinMonitor(adwin_delta)
@@ -204,18 +264,23 @@ def run_replay(f: pd.DataFrame, cols: list[str], policy: Policy, fit: Callable,
     yr = preds.groupby(preds.index.year).apply(
         lambda g: float(np.mean(np.abs(g["y_pred"] - g["y_true"]))))
     early = checks["t"] < pd.Timestamp("2012-01-01")
+    rt = events[events["event"] == "retrain"]
     summary = {
         "policy": policy.name, "delay": delay_label(delay), "seed": seed,
         "n_forecasts": len(preds), "mae": float(np.nanmean(np.abs(e))),
         "rmse": float(np.sqrt(np.nanmean(e ** 2))),
         "mae_by_year": {int(k): round(v, 6) for k, v in yr.items()},
-        "n_checks": len(checks), "n_retrains": int((events["event"] == "retrain").sum()),
+        "n_checks": len(checks), "n_retrains": len(rt),
+        "n_promoted": int(rt["promoted"].astype(bool).sum()),
+        "n_unnecessary": int(rt["unnecessary"].astype(bool).sum()),
+        "n_escalations": int((checks["action"] == ESCALATE).sum()),
+        "n_watch_checks": int((checks["action"] == WATCH).sum()),
         "high_drift_checks": int(checks["high_drift"].sum()),
         "false_alarm_rate_2010_2011": float(checks.loc[early, "high_drift"].mean()),
         "adwin_pred_detections": len(ad_pred.detections),
         "adwin_error_detections": len(ad_err.detections),
-        "mae_ref_v0": float(checks["mae_ref"].iloc[0]),
-        "fit_seconds_total": float(events["fit_seconds"].fillna(0).sum()),
+        "fit_seconds_total": float(rt["fit_seconds"].fillna(0).sum()),
+        "gate_seconds_total": float(rt["gate_seconds"].fillna(0).sum()),
         "wall_seconds": time.perf_counter() - t_wall,
     }
     return ReplayResult(preds, checks, events, summary)
@@ -232,6 +297,7 @@ def _yuvacik_inputs(cfg: dict):
     h = cfg["horizon"]
     f = build_features(data, cfg, horizon=h)
     cols = feature_columns(f)
+
     def fit(tr, seed):
         return fit_forecaster("xgboost", tr, cols, h, seed)
     return f, cols, fit, path
@@ -245,19 +311,27 @@ def save(res: ReplayResult, out: Path):
     (out / "summary.json").write_text(json.dumps(res.summary, indent=2, default=str))
 
 
-def _log_mlflow(cfg, res: ReplayResult, out: Path, data_path):
+def _mlflow_up(uri: str) -> bool:
+    import urllib.request
+    try:
+        with urllib.request.urlopen(uri.rstrip("/") + "/health", timeout=3) as r:
+            return r.status == 200
+    except OSError:
+        return False
+
+
+def _log_mlflow(cfg, res: ReplayResult, out: Path, lineage: dict):
     import mlflow
 
-    from src.models.lineage import file_md5, git_commit, tracking_uri
-    commit, dirty = git_commit()
+    from src.models.lineage import tracking_uri
     mlflow.set_tracking_uri(tracking_uri(cfg))
     mlflow.set_experiment(f"{cfg['dataset']}-replay")
     s = res.summary
     with mlflow.start_run(run_name=f"{s['policy']}-{s['delay']}-s{s['seed']}"):
-        mlflow.set_tags({"data_md5": file_md5(data_path), "git_commit": commit,
-                         "git_dirty": str(dirty)})
+        mlflow.set_tags(lineage)
         mlflow.log_params({"policy": s["policy"], "delay": s["delay"], "seed": s["seed"],
-                           "horizon": cfg["horizon"], **cfg["monitoring"]})
+                           "horizon": cfg["horizon"], **cfg["monitoring"],
+                           **{f"lg_{k}": v for k, v in cfg["lagguard"].items()}})
         mlflow.log_metrics({k: v for k, v in s.items() if isinstance(v, (int, float))
                             and not isinstance(v, bool) and k != "seed"})
         mlflow.log_artifacts(str(out), artifact_path="replay")
@@ -267,33 +341,48 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("config", nargs="?", default="configs/yuvacik.yaml")
     ap.add_argument("--policy", nargs="+", default=["P0", "P1"])
-    ap.add_argument("--delay", nargs="+", default=["7"], help="7, 30 or u1-30")
+    ap.add_argument("--delay", nargs="+", default=["7"], help="1, 7, 30 or u1-30")
     ap.add_argument("--seed", nargs="+", type=int, default=None)
     ap.add_argument("--out", default="outputs/replay")
     ap.add_argument("--no-mlflow", action="store_true")
     a = ap.parse_args()
 
-    cfg = yaml.safe_load(open(a.config, encoding="utf-8"))
+    from src.models.lineage import file_md5, git_commit, tracking_uri
+    with open(a.config, encoding="utf-8") as fh:
+        cfg = yaml.safe_load(fh)
     f, cols, fit, data_path = _yuvacik_inputs(cfg)
+    commit, dirty = git_commit()
+    lineage = {"data_md5": file_md5(data_path), "git_commit": commit, "git_dirty": str(dirty)}
+    use_mlflow = not a.no_mlflow and _mlflow_up(tracking_uri(cfg))
+    if not a.no_mlflow and not use_mlflow:
+        print("MLflow server not reachable: results are written to disk only")
     mon, rt, lg = cfg["monitoring"], cfg["retraining"], cfg["lagguard"]
+    done = set()
     for p in a.policy:
         for d in a.delay:
             for s in a.seed or [cfg["seed"]]:
-                print(f"replay {p} {delay_label(d)} seed={s}")
-                res = run_replay(f, cols, make_policy(p, cfg.get("policies", {})), fit,
-                                 cfg["split"]["train"], cfg["split"]["val"], cfg["split"]["replay"],
-                                 delay=d, seed=s, check_every=mon["check_every"],
-                                 w_cur=mon["w_cur"], eval_window=rt["eval_window"],
-                                 tau_D=lg["tau_D"])
-                out = Path(a.out) / f"{p}_{delay_label(d)}_s{s}"
+                pol = make_policy(p, cfg, seed=s)
+                dd = pol.delay_override or d           # P4: d = 0 by definition
+                key = (p, dd, s)
+                if key in done:
+                    continue
+                done.add(key)
+                print(f"replay {p} {delay_label(dd)} seed={s}", flush=True)
+                res = run_replay(f, cols, pol, fit, cfg["split"]["train"], cfg["split"]["val"],
+                                 cfg["split"]["replay"], delay=dd, seed=s,
+                                 check_every=mon["check_every"], w_cur=mon["w_cur"],
+                                 eval_window=rt["eval_window"], epsilon=rt["epsilon"],
+                                 tau_D=lg["tau_D"], tau_P=lg.get("tau_P", 0.2),
+                                 block=cfg["horizon"], lineage=lineage)
+                out = Path(a.out) / f"{p}_{delay_label(dd)}_s{s}"
                 save(res, out)
-                if not a.no_mlflow:
+                if use_mlflow:
                     try:
-                        _log_mlflow(cfg, res, out, data_path)
-                    except Exception as exc:  # replay results stay on disk either way
+                        _log_mlflow(cfg, res, out, lineage)
+                    except Exception as exc:  # noqa: BLE001 - results stay on disk either way
                         print(f"  MLflow logging skipped: {exc}")
                 print(json.dumps({k: v for k, v in res.summary.items() if k != "mae_by_year"},
-                                 default=str))
+                                 default=str), flush=True)
 
 
 if __name__ == "__main__":

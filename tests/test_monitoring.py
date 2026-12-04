@@ -184,7 +184,10 @@ def _synthetic(h=7):
     idx = pd.date_range("2006-01-01", "2011-12-31")
     t = np.arange(len(idx))
     y = 0.6 + 0.2 * np.sin(2 * np.pi * t / 365.25) + RNG.normal(0, 0.01, len(idx))
-    y[idx >= "2010-06-01"] -= 0.15                     # a level shift during the replay
+    # actual drift (report S3): an extra daily withdrawal from June 2010 changes the
+    # dynamics, so a model of the daily change stays wrong until it is retrained
+    after = np.asarray(idx >= "2010-06-01")
+    y[after] -= 0.001 * np.arange(after.sum())
     s = pd.Series(np.clip(y, 0, 1), index=idx)
     f = pd.DataFrame({"y_now": s, "x1": RNG.normal(size=len(idx)),
                       "doy_sin": np.sin(2 * np.pi * idx.day_of_year / 365.25)}, index=idx)
@@ -266,3 +269,24 @@ def test_block_bootstrap_ci_covers_mean_and_detects_shift():
     assert lo < 0 < hi
     lo, hi = block_bootstrap_mean_ci(noise + 0.5, 7)
     assert lo > 0
+
+
+def test_replay_lagguard_end_to_end_on_synthetic_shift():
+    """P3 runs Algorithm 1 + gate inside the replay; the extra withdrawal from
+    June 2010 must lead to at least one retraining decision, every retraining is
+    gated, and the summary carries the Table 23 metrics."""
+    from src.controller.lagguard import LagGuardConfig
+    from src.monitoring.policies import LagGuardPolicy
+    f, cols = _synthetic()
+    pol = LagGuardPolicy(LagGuardConfig(tau_D=0.9, tau_P=5.0, w_cur=90, block=7), "P3", gated=True)
+    r = run_replay(f, cols, pol, MeanDelta, ("2006-01-01", "2008-12-31"),
+                   ("2009-01-01", "2009-12-31"), ("2010-01-01", "2011-06-30"), delay="7",
+                   lineage={"data_md5": "x", "git_commit": "y"}, log=lambda *_: None)
+    s = r.summary
+    for k in ("n_retrains", "n_promoted", "n_unnecessary", "n_escalations", "false_alarm_rate_2010_2011"):
+        assert k in s
+    assert set(r.checks["action"]) <= {"NO-OP", "WATCH", "RETRAIN", "ESCALATE"}
+    rt = r.events[r.events["event"] == "retrain"]
+    assert len(rt) >= 1 and rt["gate_passed"].notna().all()
+    assert (rt["promoted"] == rt["gate_passed"]).all()          # gated: promote iff gate passes
+    assert r.checks["mae_ref"].notna().any()
