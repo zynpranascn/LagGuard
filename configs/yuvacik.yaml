@@ -27,8 +27,13 @@ monitoring:
 
 lagguard:                           # initial values; tau_D/tau_P calibrated on 2009 (Section 8.5)
   # Calibrated 2026-12-04 (src/monitoring/calibrate.py, outputs/calibration/calibration_2009.json):
-  # 40 weekly checks in 2009, W_cur = 90. Initial thresholds (0.2 / 0.2) alarmed on 100% of
-  # checks; calibrated thresholds alarm on 2.5% (PR6 target <= 5%). FROZEN before evaluation.
+  # W_cur in {90, 120, 180} (Table 33) with tau_D chosen per window. Initial thresholds
+  # (0.2 / 0.2) alarmed on 100% of 2009 checks for every window; after calibration all three
+  # windows meet PR6 (90: 2.5% of 40 checks; 120: 0% of 35; 180: 0% of 27). W_cur = 90 is
+  # kept because it is the shortest (fastest detection, Table 33). The PSI threshold of
+  # the prediction stream is re-checked in the same step (report 5.2). FROZEN before evaluation.
+  # Pairs for the sensitivity analysis: W_cur 120 -> tau_D 0.81, tau_P 2.37;
+  #                                     W_cur 180 -> tau_D 0.86, tau_P 1.75.
   tau_D: 0.86                       # initial 0.2
   tau_P: 3.24                       # PSI of the prediction stream; initial 0.2
   tau_L: 0.5

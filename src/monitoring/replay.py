@@ -47,6 +47,7 @@ from src.monitoring.reference import seasonal_reference_mask
 
 NOT_MONITORED = ("doy_sin", "doy_cos")  # calendar encodings: shift by design
 YEAR = pd.DateOffset(years=1)
+NEVER = pd.Timestamp("2200-01-01")     # arrival date of a label that never comes
 
 
 @dataclass
@@ -120,15 +121,18 @@ def run_replay(f: pd.DataFrame, cols: list[str], policy: Policy, fit: Callable,
                tau_D: float = 0.2, tau_P: float = 0.2, psi_threshold: float = 0.2,
                alpha: float = 0.05, adwin_delta: float = 0.002, min_train: int = 365,
                epsilon: float = 0.02, block: int = 7, lineage: dict | None = None,
-               log: Callable = print) -> ReplayResult:
+               label_outage=None, log: Callable = print) -> ReplayResult:
     """`f`: feature frame indexed by origin date (build_features). `fit(train_df, seed)`
     returns a model with .predict(None, df). `seed` drives both the model and the
     random label delay, so different seeds give genuinely different replays.
     `tau_D`, `tau_P` only label checks as high-drift for reporting; the policy
-    applies its own (identical, from config) thresholds."""
+    applies its own (identical, from config) thresholds. `label_outage`: labels of
+    targets on or after this date never arrive (scenario S5)."""
     t_wall = time.perf_counter()
     f = f.copy()
     f["arrival"] = arrival_dates(f["target_date"], delay, seed)
+    if label_outage is not None:
+        f.loc[f["target_date"] >= pd.Timestamp(label_outage), "arrival"] = NEVER
     store = LabelStore(f.rename(columns={"target": "y_true"})[["target_date", "y_true", "arrival"]])
     monitored = [c for c in cols if c not in NOT_MONITORED]
     lineage = lineage or {}
@@ -202,7 +206,7 @@ def run_replay(f: pd.DataFrame, cols: list[str], policy: Policy, fit: Callable,
                 fit_s = time.perf_counter() - t_fit
                 t_gate = time.perf_counter()
                 gate = evaluate_gate(new, champ.model, ev, schema_ok=True, lineage=lineage,
-                                     refit=(lambda: fit(tr, seed)) if policy.gated else None,
+                                     refit=(lambda _tr=tr: fit(_tr, seed)) if policy.gated else None,
                                      epsilon=epsilon, block=block, seed=seed)
                 gate_s = time.perf_counter() - t_gate
                 promoted = gate.passed if policy.gated else True
@@ -288,12 +292,15 @@ def run_replay(f: pd.DataFrame, cols: list[str], policy: Policy, fit: Callable,
 
 # ---------------------------------------------------------------- CLI
 
-def _yuvacik_inputs(cfg: dict):
+def _yuvacik_inputs(cfg: dict, scenario: str | None = None, scenario_start=None):
     from src.data.features import build_features, feature_columns
     from src.models.model import fit_forecaster
     from src.models.train import load_processed
 
     data, path = load_processed(cfg)
+    if scenario and scenario != "S0":
+        from src.monitoring.scenarios import inject
+        data = inject(data, scenario, scenario_start)
     h = cfg["horizon"]
     f = build_features(data, cfg, horizon=h)
     cols = feature_columns(f)
@@ -320,21 +327,39 @@ def _mlflow_up(uri: str) -> bool:
         return False
 
 
-def _log_mlflow(cfg, res: ReplayResult, out: Path, lineage: dict):
+def _log_mlflow(cfg, res: ReplayResult, out: Path, lineage: dict, experiment: str = "replay",
+                tag: str = ""):
     import mlflow
 
     from src.models.lineage import tracking_uri
     mlflow.set_tracking_uri(tracking_uri(cfg))
-    mlflow.set_experiment(f"{cfg['dataset']}-replay")
+    mlflow.set_experiment(f"{cfg['dataset']}-{experiment}")
     s = res.summary
-    with mlflow.start_run(run_name=f"{s['policy']}-{s['delay']}-s{s['seed']}"):
-        mlflow.set_tags(lineage)
+    name = f"{s['policy']}-{s['delay']}-s{s['seed']}" + (f"-{tag}" if tag else "")
+    with mlflow.start_run(run_name=name):
+        mlflow.set_tags({**lineage, "tag": tag})
         mlflow.log_params({"policy": s["policy"], "delay": s["delay"], "seed": s["seed"],
                            "horizon": cfg["horizon"], **cfg["monitoring"],
-                           **{f"lg_{k}": v for k, v in cfg["lagguard"].items()}})
+                           **{f"lg_{k}": v for k, v in cfg["lagguard"].items()},
+                           **{f"rt_{k}": v for k, v in cfg["retraining"].items()},
+                           "replay_window": "/".join(str(x) for x in cfg["split"]["replay"])})
         mlflow.log_metrics({k: v for k, v in s.items() if isinstance(v, (int, float))
                             and not isinstance(v, bool) and k != "seed"})
         mlflow.log_artifacts(str(out), artifact_path="replay")
+
+
+def apply_override(cfg: dict, kv: str) -> None:
+    """'a.b=value' -> cfg['a']['b'] = yaml-parsed value."""
+    key, _, raw = kv.partition("=")
+    if not raw:
+        raise ValueError(f"--set needs KEY=VALUE, got {kv!r}")
+    node = cfg
+    *path, last = key.split(".")
+    for k in path:
+        node = node[k]
+    if last not in node:
+        raise KeyError(f"unknown config key {key!r}")
+    node[last] = yaml.safe_load(raw)
 
 
 def main():
@@ -345,12 +370,22 @@ def main():
     ap.add_argument("--seed", nargs="+", type=int, default=None)
     ap.add_argument("--out", default="outputs/replay")
     ap.add_argument("--no-mlflow", action="store_true")
+    ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                    help="override a config value, e.g. lagguard.tau_L=0.7 (sensitivity, 10.4)")
+    ap.add_argument("--scenario", choices=["S0", "S1", "S2", "S3", "S4", "S5"], default=None,
+                    help="drift-injection scenario (report 8.6)")
+    ap.add_argument("--scenario-start", default="2017-01-01")
+    ap.add_argument("--experiment", default="replay", help="MLflow experiment suffix")
     a = ap.parse_args()
 
     from src.models.lineage import file_md5, git_commit, tracking_uri
     with open(a.config, encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh)
-    f, cols, fit, data_path = _yuvacik_inputs(cfg)
+    for kv in a.set:
+        apply_override(cfg, kv)
+    tag = ",".join(a.set + ([f"{a.scenario}@{a.scenario_start}"] if a.scenario else []))
+    f, cols, fit, data_path = _yuvacik_inputs(cfg, a.scenario, a.scenario_start)
+    outage = pd.Timestamp(a.scenario_start) if a.scenario == "S5" else None
     commit, dirty = git_commit()
     lineage = {"data_md5": file_md5(data_path), "git_commit": commit, "git_dirty": str(dirty)}
     use_mlflow = not a.no_mlflow and _mlflow_up(tracking_uri(cfg))
@@ -373,12 +408,15 @@ def main():
                                  check_every=mon["check_every"], w_cur=mon["w_cur"],
                                  eval_window=rt["eval_window"], epsilon=rt["epsilon"],
                                  tau_D=lg["tau_D"], tau_P=lg.get("tau_P", 0.2),
-                                 block=cfg["horizon"], lineage=lineage)
+                                 block=cfg["horizon"], lineage=lineage, label_outage=outage)
+                res.summary.update({"horizon": cfg["horizon"], "tag": tag,
+                                    "scenario": a.scenario or "", "scenario_start":
+                                    a.scenario_start if a.scenario else ""})
                 out = Path(a.out) / f"{p}_{delay_label(dd)}_s{s}"
                 save(res, out)
                 if use_mlflow:
                     try:
-                        _log_mlflow(cfg, res, out, lineage)
+                        _log_mlflow(cfg, res, out, lineage, a.experiment, tag)
                     except Exception as exc:  # noqa: BLE001 - results stay on disk either way
                         print(f"  MLflow logging skipped: {exc}")
                 print(json.dumps({k: v for k, v in res.summary.items() if k != "mae_by_year"},
