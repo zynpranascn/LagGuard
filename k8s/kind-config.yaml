@@ -1,0 +1,23 @@
+# Local 3-node Kubernetes cluster with kind (report 6.6: fallback when no
+# university / cloud cluster is available). Create from the repository root in WSL:
+#   kind create cluster --name lagguard --config k8s/kind-config.yaml
+# The processed reservoir data is mounted read-only into every node so that
+# /predict can build features from an origin date (demo); it is never put into
+# the image. Ports on the host: 8001 -> serving, 9091 -> Prometheus.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 30080      # NodePort of lagguard-serve
+        hostPort: 8001
+      - containerPort: 30090      # NodePort of Prometheus
+        hostPort: 9091
+    extraMounts: &data
+      - hostPath: ./data/processed
+        containerPath: /data/processed
+        readOnly: true
+  - role: worker
+    extraMounts: *data
+  - role: worker
+    extraMounts: *data
