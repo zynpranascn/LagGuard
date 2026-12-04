@@ -3,7 +3,7 @@
 #   kind create cluster --name lagguard --config k8s/kind-config.yaml
 # The processed reservoir data is mounted read-only into every node so that
 # /predict can build features from an origin date (demo); it is never put into
-# the image. Ports on the host: 8001 -> serving, 9091 -> Prometheus.
+# the image. Ports on the host: 8001 -> serving, 9091 -> Prometheus, 3000 -> Grafana.
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 nodes:
@@ -13,6 +13,8 @@ nodes:
         hostPort: 8001
       - containerPort: 30090      # NodePort of Prometheus
         hostPort: 9091
+      - containerPort: 30030      # NodePort of Grafana
+        hostPort: 3000
     extraMounts: &data
       - hostPath: ./data/processed
         containerPath: /data/processed

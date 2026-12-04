@@ -308,7 +308,15 @@ ayarlanır, 2010–2023 sonuçlarına bakılarak ayar yapılmaz.
   S5 P3 ~24 gün (ESCALATE), S2 P3 63 gün; P2 sabit takvimle eğittiği için 124–341 gün.
 - Raporda: PR6 "karşılanmadı" + bu teşhis; olası çözüm (gelecek çalışma): çok yıllık referans
   dönemi veya PSI_pred'i mevsim/yıl etkisinden arındırma. Yeni eşik 2010–11'e bakılarak seçilmedi.
-- [ ] **B1 drift metrikleri Prometheus + Grafana paneli** (lagguard-monitor servisi; grafana imajı için izin)
+- [x] **B1 drift metrikleri Prometheus + Grafana paneli** (lagguard-monitor servisi; grafana imajı için izin)
+      Sonuç (4 Ara gece): `src/monitoring/exporter.py` bir replay koşusunun haftalık kontrollerini
+      2 sn'de bir yayımlar (D/τ_D, PSI_pred/τ_P, 14 özelliğin PSI'ı, MAE güncel/referans, etiket
+      sayısı, eylem sayaçları); değerler deneyde hesaplananların aynısı, yeniden hesaplanmaz.
+      kind'da `lagguard-monitor` + Prometheus + Grafana 12.1.1 (http://localhost:3000/d/lagguard,
+      anonim salt okunur); panelde serving p95 gecikme ve istek/sn de var. Kurulum:
+      `bash scripts/observability.sh`. Not: Docker Hub imajları `kind load docker-image` ile
+      yüklenemiyor (çok platformlu) → tek platform arşiv + `kind load image-archive`.
+      Ekran görüntüleri: LagGuard-ekran\grafana_*.jpg
 - [ ] **B2 replay DAG'ı** (Airflow, parametreli)
 - [ ] **B3 veri hacmiyle ölçekleme** (1/5/10/17 yıl, PR4)
 - [ ] **A3 kapı G6b** (90 günlük akıl sağlığı kontrolü), Tablo 29 iki kapıyla

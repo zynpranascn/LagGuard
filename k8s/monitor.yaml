@@ -1,0 +1,41 @@
+# lagguard-monitor (report 3.3 SS3, FR9): exposes drift scores, thresholds, per-feature
+# PSI, label-based MAE and LagGuard actions of one replay run as Prometheus metrics.
+# Same image as the serving pods (src/ is in it); the checks of the run come from a
+# ConfigMap that scripts/observability.sh creates from outputs/ (never in git/image).
+#   bash scripts/observability.sh
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lagguard-monitor
+  labels: {app: lagguard-monitor}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: lagguard-monitor}
+  template:
+    metadata:
+      labels: {app: lagguard-monitor}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9100"
+        prometheus.io/path: /metrics
+    spec:
+      containers:
+        - name: monitor
+          image: lagguard-serve:local
+          imagePullPolicy: Never
+          command: ["python", "-m", "src.monitoring.exporter",
+                    "--checks", "/checks/checks.csv",
+                    "--config", "configs/yuvacik_v2.yaml",
+                    "--run", "P3_d7_s42_v2", "--step", "2", "--port", "9100"]
+          ports: [{containerPort: 9100, name: metrics}]
+          volumeMounts: [{name: checks, mountPath: /checks, readOnly: true}]
+          readinessProbe:
+            httpGet: {path: /metrics, port: metrics}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+      volumes:
+        - name: checks
+          configMap: {name: lagguard-checks}

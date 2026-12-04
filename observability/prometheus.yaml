@@ -1,6 +1,7 @@
 # Prometheus inside the kind cluster (report 3.3 / 6.6, FR9): discovers every
 # serving pod through the Kubernetes API (annotation prometheus.io/scrape) and
-# scrapes /metrics every 5 s, so each replica is a separate target.
+# scrapes /metrics every 5 s, so each replica is a separate target (serving pods and
+# lagguard-monitor; label `app` tells them apart).
 #   kubectl apply -f observability/prometheus.yaml
 #   UI on the host: http://localhost:9091
 apiVersion: v1
@@ -44,6 +45,8 @@ data:
             replacement: $1:$2
           - source_labels: [__meta_kubernetes_pod_name]
             target_label: pod
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            target_label: app
 ---
 apiVersion: apps/v1
 kind: Deployment
