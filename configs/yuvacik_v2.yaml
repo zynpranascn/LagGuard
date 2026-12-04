@@ -1,0 +1,68 @@
+# Design v2 of the drift monitoring (PLAN.md "A1"; report issue I16). Identical to
+# configs/yuvacik.yaml except the monitoring block and the recalibrated thresholds.
+# v1 results stay as they are; v2 is reported next to them.
+#   - the 7 features derived from the target (y_now, its lags and differences) are still
+#     model inputs but no longer counted in D(t): a change of the fill level is measured
+#     by the labelled error (Delta P), not by the input-drift detector, and these 7
+#     features otherwise vote 7 times for one event;
+#   - the KS test uses every 7th day (ks_step) because daily values are autocorrelated.
+# Thresholds are calibrated on 2009 only, then frozen (report 8.5).
+
+# Configuration of the primary dataset (report: Listing 2, Section 6.2).
+# Dataset-specific settings live here, not in code, so the same pipeline
+# runs on the secondary datasets with their own config file.
+
+dataset: yuvacik
+source: data/raw/yuvacik_hidromet_*.xlsx
+sheet: "Yuvacik Baraji"            # raw sheet = source of truth (report Table 12, I3)
+schema: schemas/yuvacik_schema.yaml
+processed_dir: data/processed
+
+target: fill_ratio
+horizon: 7                          # days (main); 1 and 30 are secondary
+lags: [1, 7, 30]
+rolling:
+  rain_sum: [7, 30]
+  inflow_sum: [7, 30]
+
+split:
+  train: ["2006-01-01", "2008-12-31"]
+  val: ["2009-01-01", "2009-12-31"]
+  replay: ["2010-01-01", "2023-03-29"]
+
+monitoring:
+  check_every: 7
+  w_cur: 90
+  reference: same_calendar_period
+  ks_step: 7
+  not_monitored: [doy_sin, doy_cos, y_now, y_lag1, y_lag7, y_lag30, y_diff1, y_diff7, y_diff30]
+
+lagguard:
+  # v2 calibration 2026-12-04 on 2009 only (outputs/calibration/calibration_2009_v2.json),
+  # 40 weekly checks, 14 monitored features. Initial thresholds (0.2 / 0.2) alarmed on 100%
+  # of checks for W_cur 90 and 120, 70% for 180. Calibrated: W_cur 90 -> 2.5%, 120 -> 0%,
+  # 180 -> 0%; W_cur = 90 kept (same tie-break as v1). FROZEN before any v2 replay.
+  tau_D: 0.79                       # >= 12 of 14 features
+  tau_P: 3.24
+  tau_L: 0.5
+  delta_P: 0.10
+  T_max: 30
+  cooldown: 30
+
+retraining:
+  eval_window: 30
+  epsilon: 0.02
+
+label_delay:
+  mode: fixed                       # or: {mode: uniform, low: 1, high: 30}
+  days: 7
+
+mlflow:
+  tracking_uri: http://localhost:5000  # MLflow server + PostgreSQL (compose.yaml);
+                                       # containers use MLFLOW_TRACKING_URI=http://mlflow:5000
+  experiment: yuvacik
+  model_name: reservoir              # models:/reservoir@champion (report 6.4)
+  register_model: xgboost
+
+seed: 42
+calibration_file: calibration_2009_v2.json

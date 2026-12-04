@@ -4,6 +4,10 @@
   (Bonferroni over the m monitored features).
 * PSI: 10 quantile bins of the reference window; flagged when PSI > 0.2.
 * D(t): share of monitored features flagged by KS or PSI (Eq. 6).
+* `ks_step` (design v2): the KS test uses every ks_step-th day of both windows.
+  Daily reservoir data are strongly autocorrelated, so KS on all days treats ~90
+  near-copies as independent evidence and its p-values are far too small (issue I16).
+  PSI is an effect size, not a test, and keeps all days.
 * ADWIN (river, delta = 0.002) on a stream: the prediction stream or the
   absolute-error stream (the latter only as labels arrive).
 """
@@ -71,11 +75,12 @@ class DriftResult:
 
 
 def feature_drift(ref: pd.DataFrame, cur: pd.DataFrame, cols: list[str], alpha: float = 0.05,
-                  psi_threshold: float = 0.2, bins: int = 10) -> DriftResult:
+                  psi_threshold: float = 0.2, bins: int = 10, ks_step: int = 1) -> DriftResult:
     m = len(cols)
     rows = {}
+    ref_k, cur_k = (ref.iloc[::ks_step], cur.iloc[::ks_step]) if ks_step > 1 else (ref, cur)
     for c in cols:
-        stat, p = ks(ref[c], cur[c])
+        stat, p = ks(ref_k[c], cur_k[c])
         v = psi(ref[c], cur[c], bins)
         ks_flag = bool(p < alpha / m) if not np.isnan(p) else False
         psi_flag = bool(v > psi_threshold) if not np.isnan(v) else False

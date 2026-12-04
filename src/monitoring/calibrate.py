@@ -41,7 +41,7 @@ def null_checks(f, cols, fit, cfg, w_cur: int, seed: int) -> pd.DataFrame:
     rows = []
     for t in pd.date_range(v0 + pd.Timedelta(days=w_cur), v1, freq=f"{cfg['monitoring']['check_every']}D"):
         dr, psi_pred, n_ref = monitor(f, t, w_cur, champ, pred, monitored,
-                                      reference=kw["reference"])
+                                      reference=kw["reference"], ks_step=kw["ks_step"])
         rows.append({"t": t, "D": dr.D, "psi_pred": psi_pred, "n_ref": n_ref,
                      "flagged": ",".join(dr.flagged)})
     return pd.DataFrame(rows)
@@ -81,8 +81,8 @@ def main():
         print(f"W_cur={w}: {json.dumps(out[w], default=float)}")
     path = Path("outputs/calibration")
     path.mkdir(parents=True, exist_ok=True)
-    name = "calibration_2009.json" if cfg["dataset"] == "yuvacik" else \
-        f"calibration_{cfg['dataset']}.json"
+    name = cfg.get("calibration_file") or ("calibration_2009.json" if cfg["dataset"] == "yuvacik"
+                                           else f"calibration_{cfg['dataset']}.json")
     (path / name).write_text(json.dumps(out, indent=2, default=float))
     print("->", path / name)
 

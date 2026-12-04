@@ -98,7 +98,7 @@ def retrain_split(f: pd.DataFrame, visible: pd.Series, start: pd.Timestamp, eval
 
 def monitor(f: pd.DataFrame, t: pd.Timestamp, w_cur: int, champ: Champion, pred: pd.Series,
             monitored: list[str], alpha: float = 0.05, psi_threshold: float = 0.2,
-            reference: str = "same_calendar_period"):
+            reference: str = "same_calendar_period", ks_step: int = 1):
     """D(t) over features and PSI of the prediction stream for W_cur = [t - w_cur, t)."""
     cur = f.loc[(f.index >= t - pd.Timedelta(days=w_cur)) & (f.index < t)]
     if reference == "training_window":
@@ -112,7 +112,7 @@ def monitor(f: pd.DataFrame, t: pd.Timestamp, w_cur: int, champ: Champion, pred:
         ref_pred = champ.model.predict(None, ref) if len(ref) else None
     else:
         raise ValueError(f"unknown reference {reference!r}")
-    dr = feature_drift(ref, cur, monitored, alpha, psi_threshold)
+    dr = feature_drift(ref.sort_index(), cur, monitored, alpha, psi_threshold, ks_step=ks_step)
     p_cur = pred.loc[cur.index].dropna().to_numpy()
     psi_pred = psi(ref_pred, p_cur) if len(ref) and len(p_cur) else np.nan
     return dr, float(psi_pred), len(ref)
@@ -141,7 +141,7 @@ def run_replay(f: pd.DataFrame, cols: list[str], policy: Policy, fit: Callable,
                mae_ref_mode: str = "same_calendar_period",
                not_monitored: tuple | list = NOT_MONITORED,
                stable_period: tuple | list | None = ("2010-01-01", "2011-12-31"),
-               log: Callable = print) -> ReplayResult:
+               ks_step: int = 1, log: Callable = print) -> ReplayResult:
     """`f`: feature frame indexed by origin date (build_features). `fit(train_df, seed)`
     returns a model with .predict(None, df). `seed` drives both the model and the
     random label delay, so different seeds give genuinely different replays.
@@ -187,7 +187,7 @@ def run_replay(f: pd.DataFrame, cols: list[str], policy: Policy, fit: Callable,
     for i, t in enumerate(times[:-1]):
         # ---- 1. monitor (only what is known at t) ----
         dr, psi_pred, n_ref = monitor(f, t, w_cur, champ, pred, monitored, alpha, psi_threshold,
-                                      reference)
+                                      reference, ks_step)
         abs_err = np.abs(pred.to_numpy() - y)
         known = (arrival <= np.datetime64(t)) & ~np.isnan(abs_err)
         if mae_ref_mode == "before_window":
@@ -215,7 +215,8 @@ def run_replay(f: pd.DataFrame, cols: list[str], policy: Policy, fit: Callable,
                        "mae_ref": mae_ref, "champion": champ.version,
                        "action": dec.action, "reason": dec.reason,
                        **{k: v for k, v in dec.info.items() if k != "t_watch"},
-                       "t_watch": dec.info.get("t_watch")})
+                       "t_watch": dec.info.get("t_watch"),
+                       **{f"psi__{c}": v for c, v in dr.table["psi"].items()}})
 
         # ---- 3. retrain (ESCALATE: the simulated operator approves) ----
         if dec.action in (RETRAIN, ESCALATE):
@@ -344,6 +345,7 @@ def replay_kwargs(cfg: dict) -> dict:
             "not_monitored": tuple(mon.get("not_monitored", NOT_MONITORED)),
             "stable_period": mon.get("stable_period", ("2010-01-01", "2011-12-31")),
             "min_train": rt.get("min_train", 365),
+            "ks_step": mon.get("ks_step", 1),
             "block": cfg.get("bootstrap_block", cfg["horizon"])}
 
 
