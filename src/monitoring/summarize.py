@@ -20,6 +20,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.dates as mdates  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
+import matplotlib.ticker  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 import yaml  # noqa: E402
@@ -107,6 +108,8 @@ def fig_policy_tradeoff(t: pd.DataFrame, out: Path):
         ax.set_title({"d1": "d = 1 day", "d7": "d = 7 days", "d30": "d = 30 days",
                       "du1-30": "d ~ U(1, 30) days"}[d])
         ax.set_xlabel("MAE (mean ± sd, 5 seeds)")
+        ax.xaxis.set_major_locator(matplotlib.ticker.MaxNLocator(4))
+        ax.xaxis.set_major_formatter(matplotlib.ticker.FormatStrFormatter("%.4f"))
         ax.grid(axis="y", visible=False)
     fig.suptitle("Forecast error per policy — number next to each point = retrainings "
                  "(P0 and P4 do not depend on the delay)", x=0.01, ha="left",
@@ -127,8 +130,8 @@ def fig_lagguard_timeline(run: Path, cfg: dict, out: Path):
     ax = axes[0]
     ax.plot(c["t"], c["D"], color=BLUE, lw=1.3)
     ax.axhline(lg["tau_D"], color=INK, lw=1, ls=":")
-    ax.text(c["t"].iloc[0], lg["tau_D"], f" τ_D = {lg['tau_D']} (calibrated on 2009)",
-            va="bottom", fontsize=8, color=INK2)
+    ax.text(1.005, lg["tau_D"], f"τ_D = {lg['tau_D']}\n(calibrated on 2009)",
+            transform=ax.get_yaxis_transform(), va="center", fontsize=8, color=INK2)
     ax.set_ylim(0, 1.05)
     ax.set_ylabel("D(t)")
     ax.set_title("Share of drifted features")
@@ -160,7 +163,7 @@ def fig_lagguard_timeline(run: Path, cfg: dict, out: Path):
     ax.set_yticks([])
     ax.grid(axis="y", visible=False)
     ax.set_title("LagGuard decisions")
-    ax.xaxis.set_major_locator(mdates.YearLocator())
+    ax.xaxis.set_major_locator(mdates.YearLocator(2))
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
     fig.suptitle(f"LagGuard (P3) on the 2010–2023 replay · label delay {s['delay'][1:]} days · "
                  f"seed {s['seed']} · MAE {s['mae']:.4f}", x=0.01, ha="left", fontsize=10,

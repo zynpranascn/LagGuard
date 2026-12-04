@@ -117,10 +117,44 @@ Not: MLflow kapalıyken replay her koşuda ~4 dk zaman aşımı bekliyor → ön
 
 ## Zaman kalırsa — 7–8 Aralık
 
-### Gün 6 · 7 Ara (Pzt) — LagGuard
-- [ ] Algoritma 1: D(t), L(t), ΔP + blok bootstrap CI → NO-OP / WATCH / RETRAIN / ESCALATE
-- [ ] Terfi kapısı G1–G7 (basit hâli)
-- [ ] Replay'de P0–P3 karşılaştırması (yalnızca çalıştırılanlar rapora)
+### Gün 6 · 7 Ara (Pzt) — LagGuard — **4 Ara'da yapıldı** (commit eeeb326, 931614b)
+- [x] 2009 kalibrasyonu (rapor 8.5, PR6 ≤ %5): başlangıç eşikleriyle alarm %100 → τ_D = 0.86,
+      τ_P = 3.24 ile %2.5; config'e yazıldı ve donduruldu (`outputs/calibration/calibration_2009.json`)
+- [x] Algoritma 1 (`src/controller/lagguard.py`): soğuma, rutin etiket kontrolü, WATCH, T_max → ESCALATE,
+      alarm sonrası ΔP + blok bootstrap GA; her satırı test edildi
+- [x] Terfi kapısı G1–G6 (`src/controller/gate.py`); G7 kanarya servis tarafında (rapor 8.7)
+- [x] P2, P3, P3−G, P4; "gereksiz yeniden eğitim", eskalasyon, yanlış alarm metrikleri (Tablo 23)
+- [x] **90 replay** (rapor 8.3: 4 politika × 4 gecikme × 5 seed + P0 ×5 + P4 ×5), 65 test geçti
+- [x] `outputs/replay/table28.csv`, `h2_p3_vs_p2.csv`; şekiller `policies_mae_retrains.png`,
+      `lagguard_timeline_P3_d7_s42.png` (Belgeler\LagGuard-ekran)
+
+**MAE_ref tanımı (raporda yazılacak):** şampiyonun eğitim satırlarındaki hatası iyimser olduğu için,
+aynı takvim penceresinde önceki yılların *örneklem dışı* tahmin hataları (etiketi t'ye kadar gelmiş
+olanlar; ilk yıl 2009 doğrulama tahminleri) kullanıldı.
+
+**Tablo 28 (MAE ort., 5 seed; yeniden eğitim sayısı):**
+
+| Politika | d=1 | d=7 | d=30 | U(1,30) |
+|---|---|---|---|---|
+| P0 statik | 0.0180 (0) | ← | ← | ← |
+| P1 30 günde bir | 0.0194 (161) | 0.0191 (161) | 0.0192 (161) | 0.0191 (161) |
+| P2 drift tetik | 0.0192 (101) | 0.0192 (101) | 0.0191 (101) | 0.0191 (101) |
+| **P3 LagGuard** | **0.0185 (17)** | **0.0183 (25)** | 0.0194 (50) | **0.0185 (46)** |
+| P3−G kapısız | 0.0198 (19) | 0.0195 (26) | 0.0191 (48) | 0.0190 (47) |
+| P4 d=0 | 0.0187 (18) | ← | ← | ← |
+
+**Bulgular (dürüst):**
+1. **H2 kısmen doğrulandı.** P3, P2'ye göre her gecikmede 2–6 kat az yeniden eğitiyor ve gereksiz
+   eğitim daha az. MAE d=1, 7, U(1,30)'da P2'den *düşük*; **d=30'da** biraz yüksek (+0.0003; 5 seed'in
+   2'sinde anlamlı). d=30'da etiketler T_max'tan geç geliyor → ~33 ESCALATE.
+2. **Kapı (G6) işe yarıyor:** P3 < P3−G (d=1, 7, U); kapısız karar kuralı tek başına P2'den iyi değil.
+   Yani kazancın kaynağı daha çok terfi kapısı; karar kuralı esas olarak eğitim sayısını azaltıyor.
+3. **Hiçbir politika statik modeli (P0) geçmiyor.** Değişimi (delta) tahmin eden model bu veride
+   zamanla bozulmuyor; en iyi yeniden eğitim politikası P0'a en yakın olan (P3, d=7: +%1.7).
+4. **Kalibrasyon taşınmadı:** 2009'da %2.5 olan alarm oranı 2010–2011'de %38–47. Tek yıllık kararlı
+   dönem kalibrasyon için yetersiz → raporda sınırlılık.
+5. P4 (d=0) P3 d=7'den iyi değil: seed varyansı büyük (ss 0.0005); "etiket ne kadar erken o kadar iyi"
+   bu veride gözlenmedi.
 
 ### Gün 7 · 8 Ara (Sal) — Dağıtım + CI
 - [ ] GitHub Actions: ruff + pytest (+ isteğe bağlı GHCR'ye imaj)
