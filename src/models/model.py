@@ -7,6 +7,8 @@ to [0, 1], so the artefact that is evaluated is exactly the artefact that is ser
 
 from __future__ import annotations
 
+import os
+
 import mlflow.pyfunc
 import numpy as np
 import pandas as pd
@@ -22,7 +24,8 @@ def make_regressor(name: str, seed: int):
         return make_pipeline(SimpleImputer(strategy="median"), StandardScaler(), Ridge(alpha=1.0))
     if name == "xgboost":
         return XGBRegressor(n_estimators=400, max_depth=4, learning_rate=0.03,
-                            subsample=0.8, colsample_bytree=0.8, random_state=seed, n_jobs=4)
+                            subsample=0.8, colsample_bytree=0.8, random_state=seed,
+                            n_jobs=int(os.environ.get("LAGGUARD_NJOBS", "4")))
     raise ValueError(f"unknown model {name!r}")
 
 
