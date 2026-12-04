@@ -156,6 +156,99 @@ olanlar; ilk yıl 2009 doğrulama tahminleri) kullanıldı.
 5. P4 (d=0) P3 d=7'den iyi değil: seed varyansı büyük (ss 0.0005); "etiket ne kadar erken o kadar iyi"
    bu veride gözlenmedi.
 
+### Gün 6b · 4 Ara — Rapora uyum: eksik deneyler (commit 22c1270..)
+Rapor 8. bölümde söz verilip 6. günde yapılmayanlar tamamlandı. Hepsi gerçekten koşturuldu.
+
+- [x] **W_cur kalibrasyonu (8.5):** 2009'da W_cur ∈ {90, 120, 180} denendi, üçü de PR6'yı
+      tutuyor (%2.5 / %0 / %0); 90 seçildi (en kısa = en hızlı tespit). PSI_pred eşiğinin yeniden
+      ayarlanmasına rapor 5.2 izin veriyor. → Bu bir sapma değil, config'te belgelendi.
+- [x] **Diebold–Mariano (8.8):** `stats.diebold_mariano` (HAC, gecikme h−1, HLN düzeltmesi);
+      `outputs/replay/pairs.csv`, `pairs_summary.csv`. DM, blok bootstrap'tan **daha temkinli**:
+      P1−P0 (d=7) GA 5 seed'in 4'ünde > 0, DM yalnız 1'inde anlamlı. P3 < P2: d=7'de GA 5/5,
+      DM 3/5; U(1,30)'da GA 3/5, DM 3/5. P3 < P3−G: d=1 ve d=7'de GA 5/5, DM 5/5.
+- [x] **Kayan MAE şekli (9.3):** `outputs/figures/rolling_mae_policies_d7.png` (180 gün, 5 seed
+      ortalaması, P3 yeniden eğitimleri, Sapanca başlangıcı). 2021'de terfi eden bir P3 modeli
+      hatayı P0'a göre belirgin artırıyor (G6'nın 30 günlük penceresi yanılabiliyor).
+- [x] **Tablo 29 (9.4, H3):** `src/controller/gate_experiment.py`, `outputs/gate/`. 24 karar anında
+      9 tür kurgulanmış model (kopya, +0.01 sapma, gürültü, ters yön, karıştırılmış etiket,
+      seviye özelliksiz, tekrarlanamaz, soy bilgisi yok, şema hatası):
+      **216'dan 212'si reddedildi (%98.1).** Kaçan 4'ü 30 günlük değerlendirme penceresinde gerçekten
+      daha iyiydi (kural doğru işledi); 3'ü sonraki 90 günde kötü çıktı. G1/G3/G5 hatalarının
+      hepsi (72/72) yakalandı. İyi aday (taze model vs. eski v0): 11 gerçekten iyi adayın yalnız
+      2'si kabul edildi, kötü kabul 0 → kapı çok temkinli (kesinlik yüksek, duyarlılık düşük).
+      Replay ızgarasında 148 terfinin hiçbiri değerlendirme penceresinde şampiyondan kötü değil;
+      56'sı sonraki 90 günde iyileştirmedi.
+      **H3:** "her bozuk modeli reddeder" kısmı tam tutmadı (%98.1); "şampiyondan kötüsünü terfi
+      ettirmez" kısmı (değerlendirme penceresinde) tuttu.
+- [x] **İkincil ufuklar (Tablo 22; P0/P2/P3, d=7, 5 seed)** — `outputs/horizons/table_horizons.csv`:
+
+| h | P0 MAE | P2 MAE (eğitim) | P3 MAE (eğitim) | P3−P2 anlamlı (GA / DM) |
+|---|---|---|---|---|
+| 1 | 0.0025 | **0.0022** (101) | 0.0023 (29) | P3 kötü 5/5 / 4/5 |
+| 7 | **0.0180** | 0.0192 (101) | 0.0183 (25) | P3 iyi 5/5 / 3/5 |
+| 30 | **0.0584** | 0.0640 (102) | 0.0625 (36) | P3 iyi 1/5 / 0/5 |
+
+      h=1'de yeniden eğitim işe yarıyor (P2 en iyi) ve H2 tutmuyor. h=30'da blok = h = 30 olduğu
+      için W_cur'daki ~53 etiket rutin ΔP kontrolüne yetmiyor (en az 2·blok gerekir) → LagGuard
+      yalnız drift yolunu kullanıyor, 36 ESCALATE. Tasarımın bir sınırı; raporda yazılmalı.
+- [x] **Duyarlılık analizi (10.4, Tablo 33; d=7, 3 seed)** — `outputs/sensitivity/table33.csv`.
+      "P3, P2'den az eğitir" sıralaması **her ayarda** korunuyor. "P3'ün MAE'si P2'den düşük"
+      sıralaması 16 ayarın 13'ünde korunuyor; bozulduğu yerler: τ_D = 0.2 ve 0.5 (kalibrasyon
+      öncesi değerler: alarm %100) ve V = 14 gün. T_max = 14 → 46 eskalasyon; τ_L = 0.7 → 33.
+      Daha uzun W_cur (120/180) yanlış alarmı azaltmıyor, artırıyor (2010–11: %61 / %64).
+- [x] **Drift enjeksiyonu (8.6, Tablo 24; t0 = 2017-01-01, pencere 2010→2018-06, 3 seed)** —
+      `src/monitoring/scenarios.py`, `outputs/scenarios/table24_results.csv`. t0'dan önce veri aynı
+      (test edildi); karşılaştırma aynı penceredeki S0 koşusuyla.
+
+| Senaryo | Beklenen | P3 (d=7) gözlenen | P2 |
+|---|---|---|---|
+| S1 +5 °C (sanal) | RETRAIN yok | S0 ile aynı (0.7 eğitim), MAE farkı 0 ✓ | 10 eğitim (S0 ile aynı) |
+| S2 debi/1000 (veri hatası) | drift olarak görülür | 6.3 eğitim (S0: 0.7), MAE +0.009 | MAE +0.015 |
+| S3 ek çekiş (gerçek) | etiket gelince RETRAIN | 3.3 eğitim (S0: 0.7), MAE +0.0012 | MAE +0.0018 |
+| S4 kademeli (gerçek) | RETRAIN/ESCALATE | 1 eğitim, MAE etkisi yok (−0.0002) | etkisi yok |
+| S5 etiket kesintisi | WATCH → ESCALATE | ilk eylem ESCALATE (~24 gün), 3.3 ESCALATE, terfi 0 ✓ | etkisiz (10 eğitim) |
+
+      **Önemli sınırlılık:** 2017'de drift zaten kontrollerin ~%55–60'ında "yüksek" (kalibrasyon
+      taşınmadı) ve ilk alarmda **bütün** özellikler işaretli → S1/S2'nin hangi özelliği bozduğu
+      drift dedektöründen okunamıyor; "tespit gecikmesi" (ilk RETRAIN/ESCALATE) S0'da da var
+      (64 gün), S3'te 70 gün → enjekte drift'i S0'dan ayıran şey eylem **sayısı** ve MAE, tespit
+      zamanı değil. S3'te "gecikme d ile büyür" gözlenmedi (d=30'da T_max yüzünden erken ESCALATE).
+      Senaryolar stilize (taşma ve işletme tepkisi yok), modülde yazılı.
+
+- [x] **Electricity (OpenML 151, rapor 8.2 / 10.6)** — `configs/electricity.yaml`,
+      `src/data/electricity.py`, `src/models/classifier.py`; sonuçlar `outputs/electricity/replay/`,
+      şekiller `outputs/figures/electricity/`. Aynı replay, LagGuard ve kapı kodu; "MAE" = hata
+      oranı (0-1 kaybı). İlk %10 (94 gün): 63 gün eğitim + 31 gün kalibrasyon. Yarım saatlik
+      kayıt i → 1996-05-07 + 30 dk × i; gecikmeler gün cinsinden (1, 7, 30, U(1,30)).
+      Veriye özgü (rapor "yalnız config değişir" diyor; dürüstçe yazılmalı): sınıflandırıcı,
+      W_ref = şampiyonun eğitim penceresi (eğitimde mevsim yok), MAE_ref = W_cur'dan önceki
+      örneklem dışı hata, G2 tabanı = çoğunluk sınıfı. Kalibrasyon: W_cur ∈ {7, 14, 21} gün,
+      başlangıç eşikleri %100 alarm; seçilen W_cur = 14, τ_D = 0.41, τ_P = 0.33 (%0). W_cur = 7
+      d = 7'de W_cur'da hiç etiket bırakmadığı için seçilmedi. 90 replay.
+
+| Politika | d=1 | d=7 | d=30 | U(1,30) |
+|---|---|---|---|---|
+| P0 statik | 0.313 (0) | ← | ← | ← |
+| P1 30 günde bir | **0.269** (28) | **0.274** (28) | **0.281** (28) | **0.278** (28) |
+| P2 drift tetik | 0.293 (21) | 0.296 (21) | 0.299 (21) | 0.299 (21) |
+| P3 LagGuard | 0.280 (12) | 0.279 (14) | 0.293 (9) | 0.283 (17) |
+| P3−G kapısız | 0.277 (12) | 0.277 (15) | 0.307 (9) | 0.281 (16) |
+| P4 d=0 | 0.278 (11) | ← | ← | ← |
+
+      (hata oranı, 5 seed ortalaması; parantez: yeniden eğitim sayısı)
+
+      **Bulgular (dürüst):**
+      1. Burada drift gerçek ve güçlü: hiç eğitmemek (P0) en kötü (%31.3); her yeniden eğitim
+         politikası P0'ı anlamlı biçimde geçiyor (5/5 seed, GA ve DM). Yuvacık'ın tersi.
+      2. **H2:** P3, P2'den daha az eğitiyor (9–17 vs 21) ve hatası daha düşük (d=1, 7, U: 5/5
+         seed anlamlı; d=30: GA 3/5, DM 2/5). Ama **gereksiz eğitim sayısı P3'te daha fazla**
+         (d=1: 6.8 vs 5.0; d=7: 9.0 vs 7.2; U: 10.4 vs 8.6; yalnız d=30'da az) → H2'nin "daha az
+         gereksiz eğitim" kısmı Electricity'de tutmuyor (kapı reddettikleri gereksiz sayılıyor).
+      3. **En iyisi kör periyodik eğitim (P1)**; LagGuard ondan ~0.5 puan kötü ama yarı sayıda eğitiyor.
+      4. Kapı burada yalnız d=30'da fark yaratıyor (P3 0.293 vs P3−G 0.307, 5/5); d=1, 7, U'da
+         P3 ≈ P3−G. Yuvacık'ta kapı her gecikmede kazancın kaynağıydı → **sonuç veriye bağlı (10.6)**.
+      5. Kredi kartı verisi (AutoDrift tekrarı) yapılmadı → raporda "planlanan çalışma".
+
 ### Gün 7 · 8 Ara (Sal) — Dağıtım + CI
 - [ ] GitHub Actions: ruff + pytest (+ isteğe bağlı GHCR'ye imaj)
 - [ ] kind kümesinde servis (Deployment + Service)
