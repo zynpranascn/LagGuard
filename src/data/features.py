@@ -57,11 +57,10 @@ def build_features(df: pd.DataFrame, cfg: dict, horizon: int | None = None) -> p
     # Sapanca transfer: 0 before its start, plus an indicator (report Table 13 / issue list).
     # Treated like the other operation variables: available with a one-day lag.
     if "sapanca_transfer_m3d" in d.columns:
-        sap = d["sapanca_transfer_m3d"]
-        start = sap.first_valid_index()
-        active = (d.index >= start) if start is not None else np.zeros(len(d), bool)
-        f["sapanca_active"] = np.asarray(active, dtype="float64")
-        f["sapanca_sum7"] = sap.fillna(0).shift(1).rolling(7, min_periods=1).sum()
+        sap = d["sapanca_transfer_m3d"].shift(1)          # known one day later
+        # causal: active from the day after the first recorded transfer, then stays on
+        f["sapanca_active"] = (sap.fillna(0) > 0).cummax().astype("float64")
+        f["sapanca_sum7"] = sap.fillna(0).rolling(7, min_periods=1).sum()
 
     doy = f.index.day_of_year
     f["doy_sin"] = np.sin(2 * np.pi * doy / 365.25)

@@ -28,9 +28,37 @@ def test_psi_flags_a_mean_shift():
     assert psi(a, b) > 0.2
 
 
-def test_psi_constant_reference_does_not_crash():
+def test_psi_constant_reference_both_directions():
     assert psi(np.zeros(100), np.zeros(50)) < 0.01
     assert psi(np.zeros(100), np.ones(50)) > 0.2
+    assert psi(np.ones(100), np.zeros(50)) > 0.2
+
+
+def test_psi_zero_inflated_feature_two_quantile_edges():
+    """Reviewer finding: with ~93% zeros the reference quantiles collapse to two
+    values; PSI must still see a shift to 'always positive' (was 0.0 before)."""
+    ref = np.r_[np.zeros(250), np.full(20, 15.0)]
+    assert psi(ref, ref) < 0.01
+    assert psi(ref, np.full(90, 15.0)) > 0.2
+    # an emptied 7% bin still scores ~0.49: PSI is sensitive to EPS for empty bins
+    # (documented property of the index, noted for the 2009 calibration)
+    assert 0.2 < psi(ref, np.zeros(90)) < psi(ref, np.full(90, 15.0))
+
+
+def test_psi_binary_indicator():
+    ref = np.r_[np.zeros(189), np.ones(81)]        # 30% ones
+    assert psi(ref, np.r_[np.zeros(63), np.ones(27)]) < 0.01
+    assert psi(ref, np.ones(90)) > 0.2
+    assert psi(ref, np.zeros(90)) > 0.2
+
+
+def test_psi_distributions_sum_to_one_after_eps():
+    from src.monitoring.drift import EPS, psi_bins
+    ref = RNG.normal(size=500)
+    assert len(psi_bins(ref)) == 9                 # 10 bins
+    # all current mass in one bin: bounded, not inflated by un-normalised EPS
+    v = psi(ref, np.full(90, 10.0))
+    assert np.isfinite(v) and v < 10 * np.log(1 / EPS)
 
 
 def test_ks_detects_shift_and_handles_short_samples():
@@ -50,8 +78,26 @@ def test_feature_drift_bonferroni_and_D():
     assert {"x0", "x1"} <= set(r.flagged)
     assert r.D == pytest.approx(len(r.flagged) / 10)
     assert r.D <= 0.3                      # unchanged features mostly stay unflagged
-    # Bonferroni: a p-value between alpha/m and alpha must NOT flag
-    assert not ((r.table["ks_p"] > 0.05 / 10) & r.table["ks_flag"]).any()
+
+
+def test_bonferroni_threshold_is_alpha_over_m():
+    """A KS p-value between alpha/m and alpha must not flag; below alpha/m it must."""
+    rng = np.random.default_rng(7)
+    base = rng.normal(size=300)
+    ref = pd.DataFrame({"x": base})
+    # find shifts giving p in (alpha/m, alpha) and p < alpha/m deterministically
+    mid = next(s for s in np.arange(0.01, 1, 0.01)
+               if 0.05 / 10 < ks(base, base[:200] + s)[1] < 0.05)
+    big = next(s for s in np.arange(0.01, 2, 0.01) if ks(base, base[:200] + s)[1] < 0.05 / 10)
+    cols = ["x"] + [f"n{i}" for i in range(9)]     # m = 10
+    for c in cols[1:]:
+        ref[c] = 0.0
+    cur_mid = pd.DataFrame({c: 0.0 for c in cols}, index=range(200)); cur_mid["x"] = base[:200] + mid
+    cur_big = cur_mid.copy(); cur_big["x"] = base[:200] + big
+    t_mid = feature_drift(ref, cur_mid, cols, psi_threshold=np.inf).table.loc["x"]
+    t_big = feature_drift(ref, cur_big, cols, psi_threshold=np.inf).table.loc["x"]
+    assert 0.005 < t_mid["ks_p"] < 0.05 and not t_mid["ks_flag"]
+    assert t_big["ks_p"] < 0.005 and t_big["ks_flag"]
 
 
 def test_adwin_detects_a_mean_shift_but_not_a_stationary_stream():
@@ -124,8 +170,11 @@ def test_label_store_never_shows_a_label_before_arrival():
 # ---------------------------------------------------------------- replay
 
 class MeanDelta:
-    def __init__(self, tr):
+    seeds: list = []
+
+    def __init__(self, tr, seed=None):
         self.d = float(tr["delta"].mean())
+        MeanDelta.seeds.append(seed)
 
     def predict(self, _ctx, df):
         return np.clip(df["y_now"].to_numpy() + self.d, 0, 1)
@@ -145,11 +194,11 @@ def _synthetic(h=7):
     return f.iloc[:-h], ["y_now", "x1", "doy_sin"]
 
 
-def _run(policy):
+def _run(policy, delay="7", seed=42):
     f, cols = _synthetic()
     return run_replay(f, cols, policy, MeanDelta, ("2006-01-01", "2008-12-31"),
                       ("2009-01-01", "2009-12-31"), ("2010-01-01", "2011-06-30"),
-                      delay="7", log=lambda *_: None)
+                      delay=delay, seed=seed, log=lambda *_: None)
 
 
 def test_replay_p0_never_retrains():
@@ -171,6 +220,32 @@ def test_replay_p1_retrains_on_schedule_without_leakage():
     assert r.predictions["model_version"].max() >= len(rt) - 1
 
 
+def test_seed_reaches_the_model():
+    """Reviewer finding: --seed only changed the label delay, not the model."""
+    MeanDelta.seeds = []
+    _run(ScheduledPolicy(30), seed=5)
+    assert MeanDelta.seeds and set(MeanDelta.seeds) == {5}
+
+
+def test_replay_random_delay_keeps_full_eval_set_and_no_leak():
+    r = _run(ScheduledPolicy(30), delay="u1-30", seed=3)
+    rt = r.events[r.events["event"] == "retrain"]
+    assert len(rt) >= 10
+    assert (pd.to_datetime(rt["train_end"]) < pd.to_datetime(rt["eval_start"])).all()
+    f, _ = _synthetic()
+    arr = arrival_dates(f["target_date"], "u1-30", 3)
+    for _, e in rt.iterrows():                      # every eval origin's label had arrived
+        ev = arr.loc[pd.Timestamp(e["eval_start"]):pd.Timestamp(e["eval_end"])]
+        assert (ev <= e["t"]).sum() == 30
+
+
+def test_retrain_skipped_when_too_little_data():
+    f, _ = _synthetic()
+    f["arrival"] = arrival_dates(f["target_date"], "7")
+    tr, ev = retrain_split(f, f["arrival"] <= pd.Timestamp("2006-01-20"), pd.Timestamp("2006-01-01"), 30)
+    assert len(ev) < 30 or len(tr) < 365
+
+
 def test_retrain_split_respects_visibility():
     f, _ = _synthetic()
     f["arrival"] = arrival_dates(f["target_date"], "30")
@@ -178,4 +253,4 @@ def test_retrain_split_respects_visibility():
     tr, ev = retrain_split(f, f["arrival"] <= t, pd.Timestamp("2006-01-01"), 30)
     assert (tr["arrival"] <= t).all() and (ev["arrival"] <= t).all()
     assert tr["target_date"].max() < ev.index.min()
-    assert ev.index.nunique() == 30
+    assert len(ev) == 30

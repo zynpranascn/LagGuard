@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
+from src.serving.prediction_log import PredictionLog
 from src.serving.app import LoadedModel, create_app
 
 COLS = ["y_now", "rain_sum7", "doy_sin"]
@@ -42,13 +43,28 @@ def test_health_and_model_info(client):
     assert info["horizon"] == 7 and info["n_features"] == 3
 
 
-def test_predict_by_origin_logs_table17_fields(client):
+def test_predict_by_origin_logs_table17_fields(client, tmp_path):
     r = client.post("/predict", json={"origin": "2009-01-03"})
     assert r.status_code == 200
     body = r.json()
     assert body["target_date"] == "2009-01-10"
     assert body["y_hat"] == pytest.approx(0.5222222 + 0.01, abs=1e-6)
     assert len(body["feature_hash"]) == 16
+    # the row is really in the SQLite log, with every Table 17 field
+    row = PredictionLog(tmp_path / "log.db").get(body["prediction_id"])
+    assert row is not None
+    assert row["issued_at"].startswith("2009-01-03") and row["target_date"].startswith("2009-01-10")
+    assert row["horizon"] == 7 and "v1" in row["model_version"]
+    assert row["y_hat"] == pytest.approx(body["y_hat"])
+    assert row["feature_hash"] == body["feature_hash"]
+    assert row["y_true"] is None and row["label_arrived_at"] is None
+
+
+def test_prediction_log_roundtrip(tmp_path):
+    log = PredictionLog(tmp_path / "x.db")
+    pid = log.write(issued_at="2010-01-01", target_date="2010-01-08", horizon=7,
+                    model_version="reservoir@champion:v1", y_hat=0.5, feature_hash="abc")
+    assert log.count() == 1 and log.get(pid)["y_hat"] == 0.5 and log.get("nope") is None
 
 
 def test_predict_with_feature_vector(client):

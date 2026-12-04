@@ -19,21 +19,34 @@ from scipy.stats import ks_2samp
 EPS = 1e-4  # added to empty bins (report 5.2)
 
 
+def psi_bins(ref: np.ndarray, bins: int = 10) -> np.ndarray:
+    """Interior cut points of the reference quantile bins; bins are right-closed:
+    (-inf, c1], (c1, c2], ..., (ck, inf).
+
+    Ties (point masses such as "no snow" = 0, or a 0/1 indicator) collapse
+    duplicate quantiles, so a zero-inflated feature still gets a bin for the zeros
+    and one for the positives. A constant reference gets three bins: below, equal,
+    above the constant.
+    """
+    lo, hi = ref.min(), ref.max()
+    if lo == hi:
+        return np.array([np.nextafter(lo, -np.inf), lo])
+    return np.unique(np.quantile(ref, np.linspace(0, 1, bins + 1)[1:-1]))
+
+
 def psi(ref, cur, bins: int = 10) -> float:
-    """Population Stability Index with quantile bins of the reference (Eq. 4)."""
+    """Population Stability Index with quantile bins of the reference (Eq. 4).
+    Empty bins get EPS and both distributions are renormalised to sum to 1."""
     ref = np.asarray(ref, float); cur = np.asarray(cur, float)
     ref = ref[~np.isnan(ref)]; cur = cur[~np.isnan(cur)]
     if len(ref) < bins or len(cur) == 0:
         return float("nan")
-    edges = np.unique(np.quantile(ref, np.linspace(0, 1, bins + 1)))
-    if len(edges) < 2:                       # constant reference (e.g. no snow all summer)
-        same = np.isclose(cur, edges[0]).mean()
-        p, q = np.array([1.0, EPS]), np.array([max(same, EPS), max(1 - same, EPS)])
-    else:
-        edges[0], edges[-1] = -np.inf, np.inf
-        p = np.histogram(ref, edges)[0] / len(ref)
-        q = np.histogram(cur, edges)[0] / len(cur)
-        p, q = np.where(p == 0, EPS, p), np.where(q == 0, EPS, q)
+    cuts = psi_bins(ref, bins)
+    k = len(cuts) + 1
+    p = np.bincount(np.searchsorted(cuts, ref, side="left"), minlength=k) / len(ref)
+    q = np.bincount(np.searchsorted(cuts, cur, side="left"), minlength=k) / len(cur)
+    p, q = np.where(p == 0, EPS, p), np.where(q == 0, EPS, q)
+    p, q = p / p.sum(), q / q.sum()
     return float(np.sum((q - p) * np.log(q / p)))
 
 

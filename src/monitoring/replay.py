@@ -46,7 +46,7 @@ class Champion:
     version: int
     trained_at: pd.Timestamp
     train_start: pd.Timestamp
-    train_end: pd.Timestamp       # last target date used in training
+    train_end: pd.Timestamp       # last training origin (bounds the reference window)
     n_train: int
     mae_ref: float                # MAE on its held-out window (the 2009 year for v0)
 
@@ -67,16 +67,17 @@ def _mae(y, p) -> float:
 def retrain_split(f: pd.DataFrame, visible: pd.Series, start: pd.Timestamp, eval_window: int):
     """Expanding-window training set and held-out eval set from labels visible at t.
 
-    eval = forecasts whose origin lies in the last `eval_window` labelled days;
-    train = labelled forecasts whose TARGET date is before the eval window starts,
+    eval = the last `eval_window` labelled forecasts (by origin). Counting labelled
+    forecasts rather than calendar days keeps the eval set at full size under a
+    random label delay, where recent labels arrive out of order.
+    train = labelled forecasts whose TARGET date is before the eval set starts,
     so no training label overlaps the evaluation period.
     """
-    lab = f.loc[visible & (f.index >= start) & f["target"].notna() & f["y_now"].notna()]
+    lab = f.loc[visible & (f.index >= start) & f["target"].notna() & f["y_now"].notna()].sort_index()
     if lab.empty:
         return lab, lab
-    eval_start = lab.index.max() - pd.Timedelta(days=eval_window - 1)
-    ev = lab.loc[lab.index >= eval_start]
-    tr = lab.loc[lab["target_date"] < eval_start]
+    ev = lab.tail(eval_window)
+    tr = lab.loc[lab["target_date"] < ev.index.min()]
     return tr, ev
 
 
@@ -85,9 +86,11 @@ def run_replay(f: pd.DataFrame, cols: list[str], policy: Policy, fit: Callable,
                replay: tuple[str, str], delay="7", seed: int = 42,
                check_every: int = 7, w_cur: int = 90, eval_window: int = 30,
                tau_D: float = 0.2, psi_threshold: float = 0.2, alpha: float = 0.05,
-               adwin_delta: float = 0.002, log: Callable = print) -> ReplayResult:
-    """`f`: feature frame indexed by origin date (build_features). `fit(train_df)`
-    returns a model with .predict(None, df)."""
+               adwin_delta: float = 0.002, min_train: int = 365,
+               log: Callable = print) -> ReplayResult:
+    """`f`: feature frame indexed by origin date (build_features). `fit(train_df, seed)`
+    returns a model with .predict(None, df). `seed` drives both the model and the
+    random label delay, so different seeds give genuinely different replays."""
     t_wall = time.perf_counter()
     f = f.copy()
     f["arrival"] = arrival_dates(f["target_date"], delay, seed)
@@ -100,10 +103,11 @@ def run_replay(f: pd.DataFrame, cols: list[str], policy: Policy, fit: Callable,
 
     # initial champion v0: trained on the training years, MAE_ref on the validation year
     tr0 = f.loc[(f.index >= s0) & (f["target_date"] <= s1) & f["target"].notna() & f["y_now"].notna()]
-    m0 = fit(tr0)
+    m0 = fit(tr0, seed)
     v0, v1 = pd.Timestamp(init_val[0]), pd.Timestamp(init_val[1])
-    va = f.loc[(f.index >= v0) & (f.index <= v1) & (f["target_date"] <= v1) & f["target"].notna()]
-    champ = Champion(m0, 0, s1, s0, tr0["target_date"].max(), len(tr0),
+    va = f.loc[(f.index >= v0) & (f.index <= v1) & (f["target_date"] <= v1)
+               & f["target"].notna() & f["y_now"].notna()]
+    champ = Champion(m0, 0, s1, s0, tr0.index.max(), len(tr0),
                      _mae(va["target"].to_numpy(), m0.predict(None, va)))
 
     pred = pd.Series(np.nan, index=f.index)
@@ -148,9 +152,13 @@ def run_replay(f: pd.DataFrame, cols: list[str], policy: Policy, fit: Callable,
         # ---- 3. retrain ----
         if action == RETRAIN:
             tr, ev = retrain_split(f, store.visible(t), s0, eval_window)
+            if len(tr) < min_train or len(ev) < eval_window:
+                events.append({"t": t, "event": "retrain_skipped", "n_train": len(tr)})
+                forecast(t, times[i + 1])
+                continue
             assert (tr["arrival"] <= t).all() and (ev["arrival"] <= t).all(), "label leak"
             t_fit = time.perf_counter()
-            new = fit(tr)
+            new = fit(tr, seed)
             fit_s = time.perf_counter() - t_fit
             y_ev = ev["target"].to_numpy()
             mae_new, mae_old = _mae(y_ev, new.predict(None, ev)), _mae(y_ev, champ.model.predict(None, ev))
@@ -161,7 +169,7 @@ def run_replay(f: pd.DataFrame, cols: list[str], policy: Policy, fit: Callable,
                            "mae_new": mae_new, "mae_old": mae_old, "promoted": promoted,
                            "fit_seconds": fit_s})
             if promoted:
-                champ = Champion(new, champ.version + 1, t, s0, tr["target_date"].max(),
+                champ = Champion(new, champ.version + 1, t, s0, tr.index.max(),
                                  len(tr), mae_new)
             last_retrain = t
 
@@ -184,7 +192,7 @@ def run_replay(f: pd.DataFrame, cols: list[str], policy: Policy, fit: Callable,
     ad_pred, ad_err = AdwinMonitor(adwin_delta), AdwinMonitor(adwin_delta)
     for t, v in preds["y_pred"].items():
         ad_pred.update(t, v)
-    err = preds.assign(e=(preds["y_pred"] - preds["y_true"]).abs()).sort_values("arrival")
+    err = preds.assign(e=(preds["y_pred"] - preds["y_true"]).abs()).sort_values("arrival", kind="mergesort")
     for a, v in zip(err["arrival"], err["e"]):
         ad_err.update(a, v)
     adwin = pd.DataFrame([{"t": d, "event": kind} for kind, mon in
@@ -224,7 +232,8 @@ def _yuvacik_inputs(cfg: dict):
     h = cfg["horizon"]
     f = build_features(data, cfg, horizon=h)
     cols = feature_columns(f)
-    fit = lambda tr: fit_forecaster("xgboost", tr, cols, h, cfg["seed"])
+    def fit(tr, seed):
+        return fit_forecaster("xgboost", tr, cols, h, seed)
     return f, cols, fit, path
 
 

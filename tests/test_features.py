@@ -23,7 +23,14 @@ def _frame(n=400):
         "rain_tepecik_mm": rng.uniform(0, 10, n),
         "temp_tepecik_c": rng.uniform(0, 20, n),
         "snow_tepecik_cm": np.zeros(n),
+        # Sapanca transfer starts on day 200 (NaN before, as in the raw sheet)
+        "sapanca_transfer_m3d": np.r_[np.full(200, np.nan), rng.uniform(1e4, 1e5, n - 200)],
     })
+
+
+RAW = ["fill_ratio", "inflow_m3d", "discharge_m3d", "rain_tepecik_mm", "temp_tepecik_c",
+       "snow_tepecik_cm", "sapanca_transfer_m3d"]
+OPERATION = ["inflow_m3d", "discharge_m3d", "sapanca_transfer_m3d"]
 
 
 def test_target_is_h_days_ahead():
@@ -40,10 +47,33 @@ def test_features_do_not_use_the_future():
     a = build_features(df, CFG)
     df2 = df.copy()
     future = df2["date"] > t
-    df2.loc[future, ["fill_ratio", "inflow_m3d", "rain_tepecik_mm"]] *= 5
+    df2.loc[future, RAW] = df2.loc[future, RAW] * 5 + 1
     b = build_features(df2, CFG)
     cols = feature_columns(a)
     pd.testing.assert_series_equal(a.loc[t, cols], b.loc[t, cols])
+
+
+def test_operation_variables_of_day_t_are_not_used_at_t():
+    """Inflow, discharge and Sapanca transfer of day t are only known at t+1:
+    changing them ON day t must not change any feature at t."""
+    df = _frame()
+    a = build_features(df, CFG)
+    for t in [pd.Timestamp("2006-06-01"), pd.Timestamp("2006-07-20")]:   # transfer start day
+        df2 = df.copy()
+        on_or_after = df2["date"] >= t
+        df2.loc[on_or_after, OPERATION] = 1e9
+        b = build_features(df2, CFG)
+        cols = feature_columns(a)
+        pd.testing.assert_series_equal(a.loc[t, cols], b.loc[t, cols])
+
+
+def test_sapanca_active_starts_the_day_after_the_first_transfer():
+    f = build_features(_frame(), CFG)
+    start = pd.Timestamp("2006-01-01") + pd.Timedelta(days=200)
+    assert f.loc[start, "sapanca_active"] == 0.0
+    assert f.loc[start + pd.Timedelta(days=1), "sapanca_active"] == 1.0
+    assert f.loc[:start, "sapanca_active"].sum() == 0.0
+    assert (f.loc[start + pd.Timedelta(days=1):, "sapanca_active"] == 1.0).all()
 
 
 def test_inflow_used_with_one_day_lag():
