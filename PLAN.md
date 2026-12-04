@@ -285,6 +285,23 @@ Rapor 8. bölümde söz verilip 6. günde yapılmayanlar tamamlandı. Hepsi ger�
 
 ---
 
+## Ek işler — 5–8 Aralık (4 Ara'da kararlaştırıldı)
+Kural: eski sonuçlar silinmez; her değişiklik "v2" olarak yanına konur. Eşikler yalnız 2009'da
+ayarlanır, 2010–2023 sonuçlarına bakılarak ayar yapılmaz.
+
+- [ ] **A1 PR6 (yanlış alarm):** hedeften türetilen 7 özelliği drift hesabından çıkar + haftalık alt
+      örneklem; 2009'da yeniden kalibre et, dondur; 90 replay yeniden (v2)
+- [ ] **A2 senaryolar:** v2 ile yeniden; ek olarak özellik bazlı tespit (S0 ile gün gün PSI karşılaştırması)
+- [ ] **B1 drift metrikleri Prometheus + Grafana paneli** (lagguard-monitor servisi; grafana imajı için izin)
+- [ ] **B2 replay DAG'ı** (Airflow, parametreli)
+- [ ] **B3 veri hacmiyle ölçekleme** (1/5/10/17 yıl, PR4)
+- [ ] **A3 kapı G6b** (90 günlük akıl sağlığı kontrolü), Tablo 29 iki kapıyla
+- [ ] **A4 gereksiz eğitim iki tanımla** + H2 tartışması
+- [ ] **B4 G7 kanarya** (Prometheus'tan p95 / hata oranı, otomatik geri alma; 10 bozuk + 10 sağlam)
+- [ ] B6 küçük imaj, B7 GHCR (yayın için ayrıca onay), B8 Electricity DVC
+- [ ] *Vakit kalırsa:* B5 kredi kartı / AutoDrift tekrarı (kullanıcı kararı: şimdilik ertelendi)
+- Yapılmayacak: gerçek üniversite kümesi (erişim yok), ayrı denetleyici servisi
+
 ## Kapanış — 9–10 Aralık
 
 ### Gün 8 · 9 Ara (Çar) — Rapor + demo
