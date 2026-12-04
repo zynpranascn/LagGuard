@@ -8,8 +8,15 @@ import pytest
 import yaml
 
 from src.controller.gate import artefact_hash, evaluate_gate
-from src.controller.lagguard import (ESCALATE, NOOP, RETRAIN, WATCH, LagGuard, LagGuardConfig,
-                                     LagGuardInputs)
+from src.controller.lagguard import (
+    ESCALATE,
+    NOOP,
+    RETRAIN,
+    WATCH,
+    LagGuard,
+    LagGuardConfig,
+    LagGuardInputs,
+)
 from src.monitoring.policies import DriftTriggerPolicy, make_policy
 
 T0 = pd.Timestamp("2012-01-01")

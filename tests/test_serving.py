@@ -11,8 +11,8 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
-from src.serving.prediction_log import PredictionLog
 from src.serving.app import LoadedModel, create_app
+from src.serving.prediction_log import PredictionLog
 
 COLS = ["y_now", "rain_sum7", "doy_sin"]
 

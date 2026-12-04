@@ -22,16 +22,23 @@ from __future__ import annotations
 import datetime as dt
 import os
 import time
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 import pandas as pd
 import yaml
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import Response
-from prometheus_client import (CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Gauge,
-                               Histogram, generate_latest)
+from prometheus_client import (
+    CONTENT_TYPE_LATEST,
+    CollectorRegistry,
+    Counter,
+    Gauge,
+    Histogram,
+    generate_latest,
+)
 from pydantic import BaseModel, model_validator
 
 from src.serving.prediction_log import PredictionLog, feature_hash
@@ -53,7 +60,7 @@ class LoadedModel:
 
 
 def load_from_registry(cfg: dict, alias: str) -> LoadedModel:
-    from src.models.predict import load_model   # imports MLflow only when serving for real
+    from src.models.predict import load_model  # imports MLflow only when serving for real
 
     model, mv = load_model(cfg, alias)          # honours MLFLOW_TRACKING_URI
     cols = model.metadata.get_input_schema().input_names()

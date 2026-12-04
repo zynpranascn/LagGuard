@@ -18,10 +18,18 @@ from __future__ import annotations
 
 import pandas as pd
 
-from src.controller.lagguard import (ESCALATE, NOOP, RETRAIN, WATCH, Decision, LagGuard,
-                                     LagGuardConfig, LagGuardInputs)
+from src.controller.lagguard import (
+    ESCALATE,
+    NOOP,
+    RETRAIN,
+    WATCH,
+    Decision,
+    LagGuard,
+    LagGuardConfig,
+    LagGuardInputs,
+)
 
-__all__ = ["NOOP", "WATCH", "RETRAIN", "ESCALATE", "Policy", "make_policy"]
+__all__ = ["ESCALATE", "NOOP", "RETRAIN", "WATCH", "Policy", "make_policy"]
 
 
 class Policy:

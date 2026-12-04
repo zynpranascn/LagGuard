@@ -1,0 +1,57 @@
+# Electricity stream (OpenML 151), secondary dataset (report 8.2, 10.6).
+# Same pipeline and LagGuard logic as configs/yuvacik.yaml; only settings tied to
+# the data change. Record i is placed at 1996-05-07 + i x 30 min (src/data/electricity.py).
+
+dataset: electricity
+source: data/raw/electricity/electricity.arff     # md5 8ca97867d960ae029ae3a9ac2c923d34
+task: classification              # "MAE" in the replay = error rate (0-1 loss)
+
+horizon: 0                        # the label of record i refers to record i
+bootstrap_block: 48               # block bootstrap over one day of half-hours
+
+# First 10% of the stream (94 days) for initial training and calibration (report 8.2):
+# first 63 days train the initial model, the next 31 days are the calibration period.
+split:
+  train: ["1996-05-07", "1996-07-08 23:30"]
+  val: ["1996-07-09", "1996-08-08 23:30"]
+  replay: ["1996-08-09", "1998-12-06 23:30"]
+
+monitoring:
+  check_every: 1                  # days
+  w_cur: 14                       # days; calibrated (see lagguard below)
+  reference: training_window      # no seasonal reference: training covers 2 months only
+  mae_ref: before_window          # error rate of out-of-sample forecasts issued before W_cur
+  not_monitored: ["day", "period"]   # calendar position, uniform by design
+  stable_period: null             # no known stable period in the replay
+
+lagguard:
+  # Calibrated 2026-12-04 on the calibration period 1996-07-09..08-08 (src/monitoring/calibrate.py,
+  # outputs/calibration/calibration_electricity.json), daily checks, PR6 target <= 5%.
+  # Initial thresholds (0.2 / 0.2) alarmed on 100% of checks for every window. Calibrated:
+  #   W_cur  7 -> tau_D 0.41, tau_P 0.81 (0% of 24 checks)
+  #   W_cur 14 -> tau_D 0.41, tau_P 0.33 (0% of 17 checks)   <- chosen
+  #   W_cur 21 -> tau_D 0.41, tau_P 0.31 (0% of 10 checks)
+  # All meet PR6. Tie-break (same rule as the reservoir): the shortest window that still
+  # holds labelled forecasts under the main delay d = 7 (W_cur = 7 would hold none, so the
+  # routine label check could never run). FROZEN before evaluation.
+  tau_D: 0.41                     # initial 0.2 (>= 3 of the 5 monitored features)
+  tau_P: 0.33                     # initial 0.2
+  tau_L: 0.5
+  delta_P: 0.10
+  T_max: 30
+  cooldown: 30
+
+retraining:
+  eval_window: 1440               # labelled records = 30 days, as V = 30 days in the report
+  epsilon: 0.02
+  min_train: 1440
+
+label_delay:
+  mode: fixed
+  days: 7
+
+mlflow:
+  tracking_uri: http://localhost:5000
+  experiment: electricity
+
+seed: 42

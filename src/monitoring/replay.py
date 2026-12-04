@@ -18,6 +18,11 @@ earlier years whose labels have arrived by t (the 2009 validation forecasts of v
 then the replay's own forecasts). In-sample errors on the champion's training rows
 would be optimistic and make every routine check look like a degradation.
 
+Datasets without a seasonal cycle in the training data (Electricity: two months of
+initial training) set `monitoring.reference: training_window` (W_ref = the
+champion's training rows) and `monitoring.mae_ref: before_window` (MAE_ref = error
+of the labelled out-of-sample forecasts issued before W_cur).
+
 ADWIN (delta = 0.002) runs afterwards over the prediction stream (in time order)
 and over the absolute-error stream (in label ARRIVAL order).
 
@@ -58,6 +63,7 @@ class Champion:
     train_start: pd.Timestamp
     train_end: pd.Timestamp       # last training origin (bounds the reference window)
     n_train: int
+    ref_pred: np.ndarray | None = None   # cached predictions on W_ref (training window)
 
 
 @dataclass
@@ -91,14 +97,24 @@ def retrain_split(f: pd.DataFrame, visible: pd.Series, start: pd.Timestamp, eval
 
 
 def monitor(f: pd.DataFrame, t: pd.Timestamp, w_cur: int, champ: Champion, pred: pd.Series,
-            monitored: list[str], alpha: float = 0.05, psi_threshold: float = 0.2):
+            monitored: list[str], alpha: float = 0.05, psi_threshold: float = 0.2,
+            reference: str = "same_calendar_period"):
     """D(t) over features and PSI of the prediction stream for W_cur = [t - w_cur, t)."""
     cur = f.loc[(f.index >= t - pd.Timedelta(days=w_cur)) & (f.index < t)]
-    ref = f.loc[seasonal_reference_mask(f.index, t, w_cur, champ.train_start,
-                                        champ.train_end).to_numpy()]
+    if reference == "training_window":
+        ref = f.loc[(f.index >= champ.train_start) & (f.index <= champ.train_end)]
+        if champ.ref_pred is None and len(ref):
+            champ.ref_pred = champ.model.predict(None, ref)
+        ref_pred = champ.ref_pred
+    elif reference == "same_calendar_period":
+        ref = f.loc[seasonal_reference_mask(f.index, t, w_cur, champ.train_start,
+                                            champ.train_end).to_numpy()]
+        ref_pred = champ.model.predict(None, ref) if len(ref) else None
+    else:
+        raise ValueError(f"unknown reference {reference!r}")
     dr = feature_drift(ref, cur, monitored, alpha, psi_threshold)
     p_cur = pred.loc[cur.index].dropna().to_numpy()
-    psi_pred = psi(champ.model.predict(None, ref), p_cur) if len(ref) and len(p_cur) else np.nan
+    psi_pred = psi(ref_pred, p_cur) if len(ref) and len(p_cur) else np.nan
     return dr, float(psi_pred), len(ref)
 
 
@@ -121,7 +137,11 @@ def run_replay(f: pd.DataFrame, cols: list[str], policy: Policy, fit: Callable,
                tau_D: float = 0.2, tau_P: float = 0.2, psi_threshold: float = 0.2,
                alpha: float = 0.05, adwin_delta: float = 0.002, min_train: int = 365,
                epsilon: float = 0.02, block: int = 7, lineage: dict | None = None,
-               label_outage=None, log: Callable = print) -> ReplayResult:
+               label_outage=None, reference: str = "same_calendar_period",
+               mae_ref_mode: str = "same_calendar_period",
+               not_monitored: tuple | list = NOT_MONITORED,
+               stable_period: tuple | list | None = ("2010-01-01", "2011-12-31"),
+               log: Callable = print) -> ReplayResult:
     """`f`: feature frame indexed by origin date (build_features). `fit(train_df, seed)`
     returns a model with .predict(None, df). `seed` drives both the model and the
     random label delay, so different seeds give genuinely different replays.
@@ -134,7 +154,7 @@ def run_replay(f: pd.DataFrame, cols: list[str], policy: Policy, fit: Callable,
     if label_outage is not None:
         f.loc[f["target_date"] >= pd.Timestamp(label_outage), "arrival"] = NEVER
     store = LabelStore(f.rename(columns={"target": "y_true"})[["target_date", "y_true", "arrival"]])
-    monitored = [c for c in cols if c not in NOT_MONITORED]
+    monitored = [c for c in cols if c not in not_monitored]
     lineage = lineage or {}
 
     r0, r1 = pd.Timestamp(replay[0]), pd.Timestamp(replay[1])
@@ -166,10 +186,14 @@ def run_replay(f: pd.DataFrame, cols: list[str], policy: Policy, fit: Callable,
     last_retrain = champ.trained_at
     for i, t in enumerate(times[:-1]):
         # ---- 1. monitor (only what is known at t) ----
-        dr, psi_pred, n_ref = monitor(f, t, w_cur, champ, pred, monitored, alpha, psi_threshold)
+        dr, psi_pred, n_ref = monitor(f, t, w_cur, champ, pred, monitored, alpha, psi_threshold,
+                                      reference)
         abs_err = np.abs(pred.to_numpy() - y)
         known = (arrival <= np.datetime64(t)) & ~np.isnan(abs_err)
-        ref_m = seasonal_window_mask(idx, t, w_cur, v0) & known
+        if mae_ref_mode == "before_window":
+            ref_m = (idx >= v0) & (idx < t - pd.Timedelta(days=w_cur)) & known
+        else:
+            ref_m = seasonal_window_mask(idx, t, w_cur, v0) & known
         mae_ref = float(abs_err[ref_m].mean()) if ref_m.any() else float("nan")
 
         def errors_since(s, _t=t, _e=abs_err, _k=known):
@@ -267,7 +291,11 @@ def run_replay(f: pd.DataFrame, cols: list[str], policy: Policy, fit: Callable,
     e = (preds["y_pred"] - preds["y_true"]).to_numpy()
     yr = preds.groupby(preds.index.year).apply(
         lambda g: float(np.mean(np.abs(g["y_pred"] - g["y_true"]))))
-    early = checks["t"] < pd.Timestamp("2012-01-01")
+    if stable_period:
+        early = (checks["t"] >= pd.Timestamp(stable_period[0])) & \
+            (checks["t"] <= pd.Timestamp(stable_period[1]))
+    else:
+        early = pd.Series(False, index=checks.index)
     rt = events[events["event"] == "retrain"]
     summary = {
         "policy": policy.name, "delay": delay_label(delay), "seed": seed,
@@ -280,7 +308,8 @@ def run_replay(f: pd.DataFrame, cols: list[str], policy: Policy, fit: Callable,
         "n_escalations": int((checks["action"] == ESCALATE).sum()),
         "n_watch_checks": int((checks["action"] == WATCH).sum()),
         "high_drift_checks": int(checks["high_drift"].sum()),
-        "false_alarm_rate_2010_2011": float(checks.loc[early, "high_drift"].mean()),
+        "false_alarm_rate_2010_2011": float(checks.loc[early, "high_drift"].mean())
+        if early.any() else float("nan"),
         "adwin_pred_detections": len(ad_pred.detections),
         "adwin_error_detections": len(ad_err.detections),
         "fit_seconds_total": float(rt["fit_seconds"].fillna(0).sum()),
@@ -291,6 +320,32 @@ def run_replay(f: pd.DataFrame, cols: list[str], policy: Policy, fit: Callable,
 
 
 # ---------------------------------------------------------------- CLI
+
+def _inputs(cfg: dict, scenario: str | None = None, scenario_start=None):
+    """Feature frame, columns, fit function and data path for the configured dataset."""
+    if cfg["dataset"] == "electricity":
+        if scenario and scenario != "S0":
+            raise ValueError("drift scenarios are defined for the reservoir data only")
+        from src.data.electricity import load
+        from src.models.classifier import fit_classifier
+        f, cols, path = load(cfg)
+
+        def fit(tr, seed):
+            return fit_classifier(tr, cols, seed)
+        return f, cols, fit, path
+    return _yuvacik_inputs(cfg, scenario, scenario_start)
+
+
+def replay_kwargs(cfg: dict) -> dict:
+    """Dataset-specific replay settings from the config (defaults = reservoir)."""
+    mon, rt = cfg["monitoring"], cfg["retraining"]
+    return {"reference": mon.get("reference", "same_calendar_period"),
+            "mae_ref_mode": mon.get("mae_ref", "same_calendar_period"),
+            "not_monitored": tuple(mon.get("not_monitored", NOT_MONITORED)),
+            "stable_period": mon.get("stable_period", ("2010-01-01", "2011-12-31")),
+            "min_train": rt.get("min_train", 365),
+            "block": cfg.get("bootstrap_block", cfg["horizon"])}
+
 
 def _yuvacik_inputs(cfg: dict, scenario: str | None = None, scenario_start=None):
     from src.data.features import build_features, feature_columns
@@ -384,7 +439,7 @@ def main():
     for kv in a.set:
         apply_override(cfg, kv)
     tag = ",".join(a.set + ([f"{a.scenario}@{a.scenario_start}"] if a.scenario else []))
-    f, cols, fit, data_path = _yuvacik_inputs(cfg, a.scenario, a.scenario_start)
+    f, cols, fit, data_path = _inputs(cfg, a.scenario, a.scenario_start)
     outage = pd.Timestamp(a.scenario_start) if a.scenario == "S5" else None
     commit, dirty = git_commit()
     lineage = {"data_md5": file_md5(data_path), "git_commit": commit, "git_dirty": str(dirty)}
@@ -408,7 +463,7 @@ def main():
                                  check_every=mon["check_every"], w_cur=mon["w_cur"],
                                  eval_window=rt["eval_window"], epsilon=rt["epsilon"],
                                  tau_D=lg["tau_D"], tau_P=lg.get("tau_P", 0.2),
-                                 block=cfg["horizon"], lineage=lineage, label_outage=outage)
+                                 lineage=lineage, label_outage=outage, **replay_kwargs(cfg))
                 res.summary.update({"horizon": cfg["horizon"], "tag": tag,
                                     "scenario": a.scenario or "", "scenario_start":
                                     a.scenario_start if a.scenario else ""})

@@ -169,7 +169,8 @@ def fig_policy_tradeoff(t: pd.DataFrame, out: Path):
 
 
 def fig_rolling_mae(root: Path, runs: pd.DataFrame, out: Path, delay: str = "d7",
-                    window: int = 180, events_seed: int = 42):
+                    window: int = 180, events_seed: int = 42, sapanca: bool = True,
+                    ylabel: str = "MAE"):
     """Report 9.3: rolling MAE of each policy over 2010-2023 (mean over seeds),
     LagGuard retraining events and the start of the Sapanca transfer."""
     _style()
@@ -196,11 +197,12 @@ def fig_rolling_mae(root: Path, runs: pd.DataFrame, out: Path, delay: str = "d7"
         last = y
         ax.text(1.005, y, p, transform=ax.get_yaxis_transform(), va="center", fontsize=8,
                 color=col, fontweight="bold" if col != GREY else "normal")
-    for a in (ax, axe):
-        a.axvline(SAPANCA, color=INK2, lw=0.9, ls="--")
-    ax.text(SAPANCA, 1.0, " Sapanca transfer starts", transform=ax.get_xaxis_transform(),
-            va="top", fontsize=8, color=INK2)
-    ax.set_ylabel(f"MAE, trailing {window} days")
+    if sapanca:
+        for a in (ax, axe):
+            a.axvline(SAPANCA, color=INK2, lw=0.9, ls="--")
+        ax.text(SAPANCA, 1.0, " Sapanca transfer starts", transform=ax.get_xaxis_transform(),
+                va="top", fontsize=8, color=INK2)
+    ax.set_ylabel(f"{ylabel}, trailing {window} days")
     ax.set_ylim(bottom=0)
     n_seeds = runs.loc[(runs["policy"] == "P3") & (runs["delay"] == delay), "seed"].nunique()
     ax.set_title(f"Rolling forecast error per policy (label delay {delay[1:]} days, "
@@ -219,8 +221,12 @@ def fig_rolling_mae(root: Path, runs: pd.DataFrame, out: Path, delay: str = "d7"
     axe.set_yticks([])
     axe.set_ylim(-1, 1)
     axe.grid(axis="y", visible=False)
-    axe.xaxis.set_major_locator(mdates.YearLocator(2))
-    axe.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+    if sapanca:
+        axe.xaxis.set_major_locator(mdates.YearLocator(2))
+        axe.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+    else:
+        axe.xaxis.set_major_locator(mdates.MonthLocator(bymonth=(1, 7)))
+        axe.xaxis.set_major_formatter(mdates.DateFormatter("%b %Y"))
     fig.tight_layout(rect=(0, 0, 0.84, 1))
     fig.savefig(out, dpi=200)
     plt.close(fig)
@@ -288,21 +294,25 @@ def main():
     root = Path(a.root)
     with open(a.config, encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh)
+    block = cfg.get("bootstrap_block", cfg["horizon"])
+    reservoir = cfg["dataset"] == "yuvacik"
     runs = collect(root)
     runs.to_csv(root / "all_runs.csv", index=False)
     t = table28(runs)
     t.to_csv(root / "table28.csv", index=False)
-    hh = h2(root, runs, cfg["horizon"])
+    hh = h2(root, runs, block)
     hh.to_csv(root / "h2_p3_vs_p2.csv", index=False)
-    pp = pairs(root, runs, cfg["horizon"])
+    pp = pairs(root, runs, block)
     pp.to_csv(root / "pairs.csv", index=False)
     ps = pairs_summary(pp)
     ps.to_csv(root / "pairs_summary.csv", index=False)
-    figs = Path("outputs/figures")
+    figs = Path("outputs/figures") if reservoir else Path("outputs/figures") / cfg["dataset"]
     figs.mkdir(parents=True, exist_ok=True)
     fig_policy_tradeoff(t, figs / "policies_mae_retrains.png")
-    fig_rolling_mae(root, runs, figs / "rolling_mae_policies_d7.png")
-    if (root / "P3_d7_s42").exists():
+    fig_rolling_mae(root, runs, figs / "rolling_mae_policies_d7.png",
+                    window=180 if reservoir else 30, sapanca=reservoir,
+                    ylabel="MAE" if reservoir else "Error rate")
+    if reservoir and (root / "P3_d7_s42").exists():
         fig_lagguard_timeline(root / "P3_d7_s42", cfg, figs / "lagguard_timeline_P3_d7_s42.png")
     with pd.option_context("display.float_format", "{:.4f}".format, "display.width", 200):
         print(t.to_string(index=False))

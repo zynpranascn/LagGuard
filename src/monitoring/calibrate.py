@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from src.monitoring.replay import NOT_MONITORED, Champion, _yuvacik_inputs, monitor
+from src.monitoring.replay import Champion, _inputs, monitor, replay_kwargs
 
 
 def null_checks(f, cols, fit, cfg, w_cur: int, seed: int) -> pd.DataFrame:
@@ -36,10 +36,12 @@ def null_checks(f, cols, fit, cfg, w_cur: int, seed: int) -> pd.DataFrame:
     pred = pd.Series(np.nan, index=f.index)
     m = (f.index >= v0) & (f.index <= v1)
     pred[m] = champ.model.predict(None, f.loc[m])
-    monitored = [c for c in cols if c not in NOT_MONITORED]
+    kw = replay_kwargs(cfg)
+    monitored = [c for c in cols if c not in kw["not_monitored"]]
     rows = []
     for t in pd.date_range(v0 + pd.Timedelta(days=w_cur), v1, freq=f"{cfg['monitoring']['check_every']}D"):
-        dr, psi_pred, n_ref = monitor(f, t, w_cur, champ, pred, monitored)
+        dr, psi_pred, n_ref = monitor(f, t, w_cur, champ, pred, monitored,
+                                      reference=kw["reference"])
         rows.append({"t": t, "D": dr.D, "psi_pred": psi_pred, "n_ref": n_ref,
                      "flagged": ",".join(dr.flagged)})
     return pd.DataFrame(rows)
@@ -62,7 +64,7 @@ def main():
     a = ap.parse_args()
     with open(a.config, encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh)
-    f, cols, fit, _ = _yuvacik_inputs(cfg)
+    f, cols, fit, _ = _inputs(cfg)
     lg = cfg["lagguard"]
     out = {}
     for w in a.w_cur:
@@ -79,8 +81,10 @@ def main():
         print(f"W_cur={w}: {json.dumps(out[w], default=float)}")
     path = Path("outputs/calibration")
     path.mkdir(parents=True, exist_ok=True)
-    (path / "calibration_2009.json").write_text(json.dumps(out, indent=2, default=float))
-    print("->", path / "calibration_2009.json")
+    name = "calibration_2009.json" if cfg["dataset"] == "yuvacik" else \
+        f"calibration_{cfg['dataset']}.json"
+    (path / name).write_text(json.dumps(out, indent=2, default=float))
+    print("->", path / name)
 
 
 if __name__ == "__main__":

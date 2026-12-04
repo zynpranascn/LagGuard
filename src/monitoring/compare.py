@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.monitoring.stats import block_bootstrap_mean_ci  # noqa: F401 (re-export)
+from src.monitoring.stats import block_bootstrap_mean_ci
 
 
 def load_errors(root: Path, policy: str, delay: str, seed: int) -> pd.Series:

@@ -24,8 +24,8 @@ so it cannot look at labels that have not arrived.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Callable
 
 import numpy as np
 import pandas as pd
@@ -51,7 +51,8 @@ class LagGuardConfig:
         lg = cfg["lagguard"]
         return cls(tau_D=lg["tau_D"], tau_P=lg.get("tau_P", 0.2), tau_L=lg["tau_L"],
                    delta_P=lg["delta_P"], T_max=lg["T_max"], cooldown=lg["cooldown"],
-                   block=cfg["horizon"], w_cur=cfg["monitoring"]["w_cur"])
+                   block=cfg.get("bootstrap_block", cfg["horizon"]),
+                   w_cur=cfg["monitoring"]["w_cur"])
 
 
 @dataclass
