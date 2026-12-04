@@ -249,10 +249,39 @@ Rapor 8. bölümde söz verilip 6. günde yapılmayanlar tamamlandı. Hepsi ger�
          P3 ≈ P3−G. Yuvacık'ta kapı her gecikmede kazancın kaynağıydı → **sonuç veriye bağlı (10.6)**.
       5. Kredi kartı verisi (AutoDrift tekrarı) yapılmadı → raporda "planlanan çalışma".
 
-### Gün 7 · 8 Ara (Sal) — Dağıtım + CI
-- [ ] GitHub Actions: ruff + pytest (+ isteğe bağlı GHCR'ye imaj)
-- [ ] kind kümesinde servis (Deployment + Service)
-- [ ] Prometheus `/metrics` (istek sayısı, gecikme, tahmin dağılımı)
+### Gün 7 · 8 Ara (Sal) — Dağıtım + CI — **4 Ara'da yapıldı** (commit aca1dbd, ec35d4f)
+- [x] GitHub Actions (`.github/workflows/ci.yml`): ruff + pytest + servis imajı derleme, her push'ta.
+      Veri ve Airflow gerektiren testler CI'da atlanıyor (temiz klonda 81 geçti, 4 atlandı).
+      İlk koşu yeşil: https://github.com/zynpranascn/LagGuard/actions/runs/47372863916
+      Kalan 11 ruff uyarısı giderildi. GHCR'ye imaj gönderimi yapılmadı.
+- [x] kind 3 düğüm (`k8s/kind-config.yaml`, kind v0.29, K8s v1.33): `k8s/serve.yaml` Deployment
+      (readiness = model yüklendi, maxUnavailable 0) + NodePort (host :8001). Podlar modeli compose'daki
+      MLflow'dan alıyor (`host.docker.internal:5000`), işlenmiş veri düğümlere salt-okunur bağlı.
+- [x] Prometheus kümede (`observability/prometheus.yaml`, host :9091): podları K8s API'den buluyor,
+      her kopya ayrı hedef. Grafana yapılmadı.
+- [x] **Altyapı deneyleri (Tablo 25 / 27 / 32)** — `scripts/k8s_experiments.sh`, `scripts/loadtest.py`,
+      `outputs/infra/*.jsonl`. Tek dizüstü (4 çekirdek): yük üreteci ve 3 düğüm aynı CPU'yu paylaşıyor.
+
+| Gereksinim | Hedef | Ölçülen | Tuttu mu |
+|---|---|---|---|
+| PR1 tekrarlanabilirlik | CV < %1 | CV = 0 (5 koşu, `outputs/reproducibility.json`) | ✓ |
+| PR2 tek istek gecikmesi | p95 ≤ 100 ms | p95 23–27 ms (1–8 kopya, tek istemci) | ✓ |
+| PR3 drift kontrolü | ≤ 1 s | Yuvacık ort. 45 ms (p95 50), Electricity ort. 83 ms (p95 139) | ✓ |
+| PR4 tam DAG | ≤ 15 dk | 50.5 s (`outputs/pipeline_duration.json`) | ✓ |
+| PR5 geri alma (10 deneme) | ≤ 5 dk | 0.45–1.17 s (medyan 0.49 s), hatalı istek 0 / ~37 000 | ✓ |
+| PR6 yanlış alarm | ≤ %5 | 2009 %2.5; 2010–11 %38–47 | ✗ |
+| PR7 en çok kopyada kapasite | ≥ 50 istek/s | 117 istek/s (8 kopya) | ✓ |
+
+      Ölçekleme (doygunluk yükü, kopya başına 8 istemci): 1 → 58, 2 → 96, 4 → 116, 8 → 117 istek/s.
+      4 kopyadan sonra düz: darboğaz dizüstünün 4 çekirdeği (ölçekleme verimi 1→2: %83, 1→8: %25).
+      Doygunlukta p95 242 ms (1 kopya) → 1197 ms (8 kopya), çünkü istemci sayısı da artıyor.
+      **Geri alma ölçüsünün kapsamı:** süre, bozuk sürümün podu çöktüğü (görüldüğü) andan şampiyona
+      dönüşün tamamlandığı ana kadar; bozuk sürüm hiç Ready olmadığı için eski podlar hizmeti hiç
+      bırakmadı. Çöküşün fark edilmesine kadar geçen süre (~10–20 s, model yükleme denemesi) dahil değil.
+      **Pod öldürme (3 deneme, 4 istemci, 60 s):** 13 308 istekten 1'i hatalı; 2 hazır kopyaya dönüş 9–12 s.
+- [ ] Yapılmadı: veri hacmiyle ölçekleme (1/5/10/17 yıl, PR4), "WATCH sırasında denetleyici yeniden
+      başlatma" (denetleyici replay'de çalışıyor, ayrı servis değil), küçültülmüş imaj (2.56 GB),
+      G7'nin gecikme/hata ölçütlü kanaryası (yalnız "hazır olmayan sürüm trafik almaz" gösterildi).
 
 ---
 
