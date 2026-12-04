@@ -20,7 +20,8 @@ from src.models.train import load_processed, metrics, prepare
 
 
 def run(config_path: str, runs: int) -> dict:
-    cfg = yaml.safe_load(open(config_path, encoding="utf-8"))
+    with open(config_path, encoding="utf-8") as fh:
+        cfg = yaml.safe_load(fh)
     data, path = load_processed(cfg)
     h, name = cfg["horizon"], cfg["mlflow"]["register_model"]
     tr, va, cols = prepare(cfg, data, h)

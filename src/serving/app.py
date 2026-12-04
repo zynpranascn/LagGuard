@@ -102,8 +102,8 @@ class PredictResponse(BaseModel):
 def create_app(model_loader: Callable[[], LoadedModel] | None = None,
                feature_loader: Callable[[int], pd.DataFrame | None] | None = None,
                log_path: str | None = None) -> FastAPI:
-    cfg = yaml.safe_load(open(os.environ.get("LAGGUARD_CONFIG", "configs/yuvacik.yaml"),
-                              encoding="utf-8"))
+    with open(os.environ.get("LAGGUARD_CONFIG", "configs/yuvacik.yaml"), encoding="utf-8") as fh:
+        cfg = yaml.safe_load(fh)
     alias = os.environ.get("MODEL_ALIAS", "champion")
     model_loader = model_loader or (lambda: load_from_registry(cfg, alias))
     feature_loader = feature_loader or (lambda h: load_feature_table(cfg, h))

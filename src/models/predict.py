@@ -49,5 +49,6 @@ if __name__ == "__main__":
     ap.add_argument("--config", default="configs/yuvacik.yaml")
     ap.add_argument("--alias", default="champion")
     a = ap.parse_args()
-    cfg = yaml.safe_load(open(a.config, encoding="utf-8"))
+    with open(a.config, encoding="utf-8") as fh:
+        cfg = yaml.safe_load(fh)
     print(json.dumps(forecast(a.origin, cfg, a.alias), indent=2))

@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tests.test_data import make_workbook  # noqa: E402
+from tests.test_data import make_workbook
 
 
 def percent_instead_of_ratio(rows):

@@ -20,7 +20,8 @@ from src.data.validate import validate
 
 
 def run(config_path: str, source: str | None = None) -> Path:
-    cfg = yaml.safe_load(open(config_path, encoding="utf-8"))
+    with open(config_path, encoding="utf-8") as fh:
+        cfg = yaml.safe_load(fh)
     schema = load_schema(cfg["schema"])
     if source:
         src = source

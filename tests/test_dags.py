@@ -10,6 +10,7 @@ project environment, so pytest skips them on the host. Run them inside the stack
 
 from __future__ import annotations
 
+import itertools
 import os
 import sys
 
@@ -32,7 +33,7 @@ def check_expected_dags(bag):
 def check_ingest_order(bag):
     dag = bag.get_dag("ingest_and_validate")
     order = ["wait_for_workbook", "parse_and_validate", "version_with_dvc", "push_data_version"]
-    for a, b in zip(order, order[1:]):
+    for a, b in itertools.pairwise(order):
         assert b in dag.get_task(a).downstream_task_ids, f"{a} -> {b} missing"
     assert dag.get_task("push_data_version").outlets, "asset outlet missing"
     assert dag.get_task("wait_for_workbook").mode == "reschedule"

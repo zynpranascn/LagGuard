@@ -1,0 +1,60 @@
+# Continuous integration (report 6.5, FR6): on every push and pull request.
+# Lint, unit tests, data tests on the synthetic fixtures (parser, schema),
+# leakage tests (features, label store) and a model smoke test. The İSAŞ data
+# never leaves the developer's machine: tests that need it are skipped here.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      LAGGUARD_NJOBS: "2"
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install Python and dependencies (locked)
+        run: |
+          uv python install 3.12
+          uv sync --frozen
+
+      - name: Lint (ruff)
+        run: uv run ruff check src tests dags scripts
+
+      - name: Tests (pytest)
+        run: uv run pytest -q -rs --junitxml=pytest-report.xml
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-report
+          path: pytest-report.xml
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: test
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the serving image (no data, no model inside)
+        run: docker build -t lagguard-serve:ci .
+      - name: Image size
+        run: docker image ls lagguard-serve:ci

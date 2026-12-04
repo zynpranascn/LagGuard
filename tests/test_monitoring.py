@@ -3,6 +3,8 @@ label delay (no label before a(t)) and a replay smoke test (report 5.2-5.6)."""
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -170,7 +172,7 @@ def test_label_store_never_shows_a_label_before_arrival():
 # ---------------------------------------------------------------- replay
 
 class MeanDelta:
-    seeds: list = []
+    seeds: ClassVar[list] = []
 
     def __init__(self, tr, seed=None):
         self.d = float(tr["delta"].mean())

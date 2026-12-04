@@ -65,5 +65,5 @@ def test_all_features_are_float(parts):
 
 
 def test_sapanca_indicator(parts):
-    tr, va, cols = parts
+    tr, _va, cols = parts
     assert "sapanca_active" in cols and tr["sapanca_active"].max() <= 1

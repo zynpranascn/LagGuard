@@ -26,7 +26,9 @@ RNG = np.random.default_rng(0)
 
 
 def inputs(t=T0, D=0.0, psi_pred=0.0, err=0.01, n=80, mae_ref=0.01, L=1.0,
-           last_retrain=T0 - pd.Timedelta(days=365), err_after=None):
+           last_retrain=None, err_after=None):
+    if last_retrain is None:
+        last_retrain = T0 - pd.Timedelta(days=365)
     e = np.abs(RNG.normal(err, err / 5, n))
     ea = e if err_after is None else np.abs(RNG.normal(err_after, err_after / 5, n))
     return LagGuardInputs(t, last_retrain, D, psi_pred, mae_ref,

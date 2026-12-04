@@ -61,7 +61,8 @@ def _champion_exists(client: MlflowClient, name: str) -> bool:
 
 
 def run(config_path: str, horizons: list[int]) -> pd.DataFrame:
-    cfg = yaml.safe_load(open(config_path, encoding="utf-8"))
+    with open(config_path, encoding="utf-8") as fh:
+        cfg = yaml.safe_load(fh)
     mcfg = cfg["mlflow"]
     data, data_path = load_processed(cfg)
     data_md5 = file_md5(data_path)

@@ -132,13 +132,14 @@ def main():
         import yaml
 
         from src.models.train import load_processed
-        cfg = yaml.safe_load(open(a.config, encoding="utf-8"))
+        with open(a.config, encoding="utf-8") as fh:
+            cfg = yaml.safe_load(fh)
         data, _ = load_processed(cfg)
         d = data.set_index("date").sort_index()
         on = d["sapanca_transfer_m3d"].fillna(0) > 0
         sapanca = on.idxmax() if on.any() else None
         lg = cfg["lagguard"]
-    except Exception as exc:  # figure still useful without the marker
+    except (OSError, KeyError, ValueError) as exc:  # figure still useful without the marker
         print(f"Sapanca marker skipped: {exc}")
         lg = {"tau_D": 0.2}
     runs = [Path(r) for r in a.runs]
