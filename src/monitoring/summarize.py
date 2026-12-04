@@ -290,6 +290,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default="outputs/replay")
     ap.add_argument("--config", default="configs/yuvacik.yaml")
+    ap.add_argument("--figs", default=None, help="figure directory (default by dataset)")
     a = ap.parse_args()
     root = Path(a.root)
     with open(a.config, encoding="utf-8") as fh:
@@ -306,7 +307,8 @@ def main():
     pp.to_csv(root / "pairs.csv", index=False)
     ps = pairs_summary(pp)
     ps.to_csv(root / "pairs_summary.csv", index=False)
-    figs = Path("outputs/figures") if reservoir else Path("outputs/figures") / cfg["dataset"]
+    figs = Path(a.figs) if a.figs else (
+        Path("outputs/figures") if reservoir else Path("outputs/figures") / cfg["dataset"])
     figs.mkdir(parents=True, exist_ok=True)
     fig_policy_tradeoff(t, figs / "policies_mae_retrains.png")
     fig_rolling_mae(root, runs, figs / "rolling_mae_policies_d7.png",

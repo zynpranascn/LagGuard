@@ -164,15 +164,54 @@ def _scenario_row(run_dir: Path, s: dict) -> dict:
     }
 
 
-def scenarios() -> tuple[pd.DataFrame, pd.DataFrame] | tuple[None, None]:
-    root = Path("outputs/scenarios")
+# features that each scenario changes directly (S3 and S5 change no monitored input)
+SCENARIO_FEATURES = {"S1": ["temp_basin", "temp_mean7"],
+                     "S2": ["inflow", "inflow_sum7", "inflow_sum30"],
+                     "S4": ["inflow", "inflow_sum7", "inflow_sum30"]}
+
+
+def _vs_s0(run_dir: Path, s0_dir: Path, scenario: str, t0: pd.Timestamp,
+           psi_margin: float = 0.2) -> dict:
+    """Detection measured against the unchanged S0 run on the same dates:
+    feature level: first check after t0 at which the PSI of a changed feature exceeds
+      its S0 value by more than `psi_margin` (works even when D(t) is high anyway);
+    decision level: first check after t0 at which the policy decides RETRAIN/ESCALATE
+      while the S0 run at the same check does not."""
+    c = pd.read_csv(run_dir / "checks.csv", parse_dates=["t"]).set_index("t")
+    c0 = pd.read_csv(s0_dir / "checks.csv", parse_dates=["t"]).set_index("t")
+    c, c0 = c[c.index >= t0], c0[c0.index >= t0]
+    out = {"feature_detect_days": np.nan, "feature_detected": "",
+           "divergent_action_days": np.nan}
+    feats = [f for f in SCENARIO_FEATURES.get(scenario, []) if f"psi__{f}" in c.columns]
+    best = None
+    for f in feats:
+        d = (c[f"psi__{f}"] - c0[f"psi__{f}"].reindex(c.index)) > psi_margin
+        if d.any():
+            t1 = d.index[d.to_numpy().argmax()]
+            if best is None or t1 < best[0]:
+                best = (t1, f)
+    if best:
+        out["feature_detect_days"] = (best[0] - t0).days
+        out["feature_detected"] = best[1]
+    act = c["action"].isin(["RETRAIN", "ESCALATE"])
+    act0 = c0["action"].reindex(c.index).isin(["RETRAIN", "ESCALATE"])
+    div = act & ~act0
+    if div.any():
+        out["divergent_action_days"] = (div.index[div.to_numpy().argmax()] - t0).days
+    return out
+
+
+def scenarios(root: Path = Path("outputs/scenarios")):
     if not root.exists():
         return None, None
     rows = []
     for p in sorted(root.glob("*/*/summary.json")):
         s = json.loads(p.read_text())
+        s0_dir = root / "S0" / p.parent.name
+        extra = _vs_s0(p.parent, s0_dir, s["scenario"], pd.Timestamp(s["scenario_start"])) \
+            if s0_dir.exists() and s["scenario"] != "S0" else {}
         rows.append({"scenario": s["scenario"], "policy": s["policy"], "delay": s["delay"],
-                     "seed": s["seed"], **_scenario_row(p.parent, s)})
+                     "seed": s["seed"], **_scenario_row(p.parent, s), **extra})
     r = pd.DataFrame(rows)
     ref = r[r["scenario"] == "S0"].set_index(["policy", "delay", "seed"])
     r["mae_after_minus_S0"] = [
@@ -188,7 +227,9 @@ def scenarios() -> tuple[pd.DataFrame, pd.DataFrame] | tuple[None, None]:
               retrains_after=("retrains_after", "mean"), promoted_after=("promoted_after", "mean"),
               high_drift_share_after=("high_drift_share_after", "mean"),
               mae_after=("mae_after", "mean"),
-              mae_after_minus_S0=("mae_after_minus_S0", "mean")).reset_index()
+              mae_after_minus_S0=("mae_after_minus_S0", "mean"),
+              feature_detect_days=("feature_detect_days", "mean"),
+              divergent_action_days=("divergent_action_days", "mean")).reset_index()
     t.to_csv(root / "table24_results.csv", index=False)
     return t, r
 
@@ -202,11 +243,10 @@ def main():
         s = sensitivity()
         if s is not None:
             print("== sensitivity (Table 33) ==\n", s.to_string(index=False), "\n")
-        t, r = scenarios()
-        if t is not None:
-            print("== scenarios (Table 24) ==\n", t.to_string(index=False))
-            print(r[["scenario", "policy", "delay", "seed", "flagged_at_first"]]
-                  .query("scenario in ['S1','S2']").to_string(index=False))
+        for root in (Path("outputs/scenarios"), Path("outputs/v2/scenarios")):
+            t, _ = scenarios(root)
+            if t is not None:
+                print(f"== scenarios (Table 24) {root} ==\n", t.to_string(index=False), "\n")
 
 
 if __name__ == "__main__":

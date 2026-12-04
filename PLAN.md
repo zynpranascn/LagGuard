@@ -289,9 +289,25 @@ Rapor 8. bölümde söz verilip 6. günde yapılmayanlar tamamlandı. Hepsi ger�
 Kural: eski sonuçlar silinmez; her değişiklik "v2" olarak yanına konur. Eşikler yalnız 2009'da
 ayarlanır, 2010–2023 sonuçlarına bakılarak ayar yapılmaz.
 
-- [ ] **A1 PR6 (yanlış alarm):** hedeften türetilen 7 özelliği drift hesabından çıkar + haftalık alt
+- [x] **A1 PR6 (yanlış alarm):** hedeften türetilen 7 özelliği drift hesabından çıkar + haftalık alt
       örneklem; 2009'da yeniden kalibre et, dondur; 90 replay yeniden (v2)
-- [ ] **A2 senaryolar:** v2 ile yeniden; ek olarak özellik bazlı tespit (S0 ile gün gün PSI karşılaştırması)
+- [x] **A2 senaryolar:** v2 ile yeniden; ek olarak özellik bazlı tespit (S0 ile gün gün PSI karşılaştırması)
+
+### A1/A2 sonuçları (v2, 4 Ara akşamı; `configs/yuvacik_v2.yaml`, `outputs/v2/`)
+- **PR6 yine tutmadı:** 2010–11 yanlış alarm oranı v1 ile aynı (P0: %47,6; P2 %37; P3 %39–47).
+- **Neden (teşhis, eşik değiştirilmedi):** alarm kuralı `D ≥ τ_D VEYA PSI_pred > τ_P`. 2010–11'de
+  P0 için D tek başına %22,9, tahmin PSI'ı tek başına %43,8 kontrolde eşiği aşıyor. v2 yalnız D'yi
+  değiştirdi (ortalama D 0,82 → 0,73), baskın bileşen PSI_pred olduğu için toplam oran değişmedi.
+  Özellik düzeyinde yağış/kar/akım toplamları 2009'a göre 2010–11'de neredeyse her kontrolde PSI > 0,2
+  (sapanca dışında). Yani 2009 → 2010–11 gerçek bir dağılım farkı; eşikler 2009'dan taşınmıyor.
+- Politika sonuçları v1 ile pratikte aynı: P3 d7 MAE 0,0183 (26 eğitim) vs P2 0,0193 (103);
+  P3 < P2 d7'de bootstrap 5/5, DM 3/5; P3-G kapısız P3'ten kötü (d1, d7'de 5/5); d30'da P3 ≈ P2.
+- **Senaryolar, özellik bazlı tespit (yalnız v2 koşularında var):** S2 (akım birimi) 14–19 gün;
+  S1 (sıcaklık +5) 138–227 gün; S4 (yavaş akım düşüşü) 82–178 gün; S3/S5 hedef/etiket tarafında
+  olduğu için özellik sinyali yok (beklenen). Eylem farkı (S0'dan ilk farklı RETRAIN/ESCALATE):
+  S5 P3 ~24 gün (ESCALATE), S2 P3 63 gün; P2 sabit takvimle eğittiği için 124–341 gün.
+- Raporda: PR6 "karşılanmadı" + bu teşhis; olası çözüm (gelecek çalışma): çok yıllık referans
+  dönemi veya PSI_pred'i mevsim/yıl etkisinden arındırma. Yeni eşik 2010–11'e bakılarak seçilmedi.
 - [ ] **B1 drift metrikleri Prometheus + Grafana paneli** (lagguard-monitor servisi; grafana imajı için izin)
 - [ ] **B2 replay DAG'ı** (Airflow, parametreli)
 - [ ] **B3 veri hacmiyle ölçekleme** (1/5/10/17 yıl, PR4)
