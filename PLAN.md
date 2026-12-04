@@ -89,6 +89,24 @@ değişmediği 2009'da bile D ≈ 0.7–0.86. Sebep: günlük seriler güçlü o
 aslında birkaç bağımsız gözlem → PSI/KS i.i.d. varsayımı bozuluyor. Seviye özellikleri (y_now, lag'ler)
 ve sıfır ağırlıklı özellikler (kar) en çok bayrak alanlar. ADWIN tahmin akışında 23 alarm
 (mevsimsellik), hata akışında 0.
+**Dış inceleme (Antigravity, 4 Ara) → düzeltmeler (commit 4e01909):** PSI sıfır ağırlıklı / ikili
+özelliklerde hep 0 dönüyordu (doğrulandı, düzeltildi); `--seed` modele ulaşmıyordu (doğrulandı,
+düzeltildi); rastgele gecikmede eval kümesi küçülüyordu; `sapanca_active` 1 gün gecikmeli yapıldı;
+testler güçlendirildi (51 test). Meteoroloji aynı gün kullanılıyor → İSAŞ ölçüm saati bilinmiyor,
+raporda **varsayım** olarak yazılacak.
+
+**5 seed ile yeniden (düzeltilmiş kod, d=7, seed 42–46):**
+
+| | P0 | P1 |
+|---|---|---|
+| MAE (ort. ± ss) | 0.01799 ± 0.00018 | 0.01913 ± 0.00013 |
+| Fark P1 − P0 | | +0.00115 (+%6.4) |
+| %95 blok bootstrap GA > 0 | | 5 seed'in 4'ünde (s46: [−0.0001, 0.0017]) |
+
+Sonuç güçlendi ama ölçülü yazılmalı: "kapısız periyodik yeniden eğitim bu ayarlarla statik
+modelden küçük ama tutarlı biçimde kötü". Alarm hâlâ 691/691 (PSI düzeltmesi alarmı azaltmaz).
+Not: MLflow kapalıyken replay her koşuda ~4 dk zaman aşımı bekliyor → önce `docker compose up -d`.
+
 **Gün 6 kararı:** 2009 üzerinde kalibrasyon (rapor 8.5 zaten öngörüyor) — seçenekler:
 (a) τ_D ve PSI eşiğini 2009 boş dağılımının %95'iyle belirlemek, (b) haftalık alt örnekleme
 (etkin örneklem), (c) seviye özelliklerini izlemeden çıkarmak. MAE_ref = v0'ın 2009 MAE'si (0.0215).

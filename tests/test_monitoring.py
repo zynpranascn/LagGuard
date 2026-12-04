@@ -254,3 +254,15 @@ def test_retrain_split_respects_visibility():
     assert (tr["arrival"] <= t).all() and (ev["arrival"] <= t).all()
     assert tr["target_date"].max() < ev.index.min()
     assert len(ev) == 30
+
+
+# ---------------------------------------------------------------- comparison CI
+
+def test_block_bootstrap_ci_covers_mean_and_detects_shift():
+    from src.monitoring.compare import block_bootstrap_mean_ci
+    rng = np.random.default_rng(1)
+    noise = pd.Series(rng.normal(0, 1, 2000)).rolling(7, min_periods=1).mean().to_numpy()
+    lo, hi = block_bootstrap_mean_ci(noise, 7)
+    assert lo < 0 < hi
+    lo, hi = block_bootstrap_mean_ci(noise + 0.5, 7)
+    assert lo > 0
