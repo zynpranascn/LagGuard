@@ -326,7 +326,15 @@ ayarlanır, 2010–2023 sonuçlarına bakılarak ayar yapılmaz.
       (`river` yoktu) → imaj yeniden derlendi (Sorun listesine: imaj bağımlılıkları kilit dosyasıyla
       birlikte yeniden derlenmeli). Ayrıca summarize'daki gecikme yedeği yalnız P0/P4'e
       sınırlandı (tam grid sonuçları değişmedi, kontrol edildi). Ekran: LagGuard-ekran\airflow_replay_dag.jpg
-- [ ] **B3 veri hacmiyle ölçekleme** (1/5/10/17 yıl, PR4)
+- [x] **B3 veri hacmiyle ölçekleme** (1/5/10/17 yıl, PR4)
+      Sonuç (5 Ara, `scripts/scaling.py`, `outputs/infra/scaling.csv`, 3 tekrar medyanı): eğitim
+      DAG'ının hesaplama kısmı (özellikler + ridge/XGBoost h=1,7,30 + tahmin, MLflow hariç)
+      1 yıl (364 satır) 1,6 s; 3 yıl 1,5 s; 5 yıl 1,6 s; 10 yıl 2,7 s; 17 yıl (6 208 satır) 2,5 s;
+      bellek ~305–310 MB. Doğrusal uyum ≈ 0,2 ms/satır + 1,5 s. Ölçülen DAG (50,5 s, 3 yıl) bu
+      farkla düzeltilince 17 yıl için tahmini DAG süresi ~51,5 s → PR4 (≤ 15 dk) rahatça tutuyor;
+      süreyi veri hacmi değil, sabit maliyetler (Airflow zamanlama, MLflow kaydı, xlsx okuma)
+      belirliyor. Not: 17 yıllık değer tahmin (DAG 17 yılla uçtan uca koşturulmadı, kayıt
+      defterine fazladan model yazmamak için).
 - [ ] **A3 kapı G6b** (90 günlük akıl sağlığı kontrolü), Tablo 29 iki kapıyla
 - [ ] **A4 gereksiz eğitim iki tanımla** + H2 tartışması
 - [ ] **B4 G7 kanarya** (Prometheus'tan p95 / hata oranı, otomatik geri alma; 10 bozuk + 10 sağlam)
