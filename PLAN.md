@@ -317,7 +317,15 @@ ayarlanır, 2010–2023 sonuçlarına bakılarak ayar yapılmaz.
       `bash scripts/observability.sh`. Not: Docker Hub imajları `kind load docker-image` ile
       yüklenemiyor (çok platformlu) → tek platform arşiv + `kind load image-archive`.
       Ekran görüntüleri: LagGuard-ekran\grafana_*.jpg
-- [ ] **B2 replay DAG'ı** (Airflow, parametreli)
+- [x] **B2 replay DAG'ı** (Airflow, parametreli)
+      Sonuç (5 Ara): `dags/replay_experiment.py`, elle tetiklenir; parametreler config, politikalar,
+      gecikmeler, tohumlar, çıktı klasörü, senaryo, MLflow. plan_runs → run_replay (politika×gecikme×
+      tohum başına eşlenmiş görev, en çok 2 paralel) → summarize (Tablo 28, H2, şekiller).
+      Deneme: P0/P3/P4, d7, seed 42 → 2 dk 34 sn, başarılı; sonuçlar komut satırıyla aynı
+      (P3 MAE 0,0183, 28 eğitim). İlk deneme başarısız oldu: Airflow imajındaki ortam eskiydi
+      (`river` yoktu) → imaj yeniden derlendi (Sorun listesine: imaj bağımlılıkları kilit dosyasıyla
+      birlikte yeniden derlenmeli). Ayrıca summarize'daki gecikme yedeği yalnız P0/P4'e
+      sınırlandı (tam grid sonuçları değişmedi, kontrol edildi). Ekran: LagGuard-ekran\airflow_replay_dag.jpg
 - [ ] **B3 veri hacmiyle ölçekleme** (1/5/10/17 yıl, PR4)
 - [ ] **A3 kapı G6b** (90 günlük akıl sağlığı kontrolü), Tablo 29 iki kapıyla
 - [ ] **A4 gereksiz eğitim iki tanımla** + H2 tartışması

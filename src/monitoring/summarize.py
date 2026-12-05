@@ -86,7 +86,11 @@ def h2(root: Path, runs: pd.DataFrame, block: int) -> pd.DataFrame:
 def _run_delay(runs: pd.DataFrame, policy: str, d: str) -> str | None:
     """P0 and P4 do not depend on the delay: their runs are stored under one delay."""
     have = set(runs.loc[runs["policy"] == policy, "delay"])
-    return d if d in have else (next(iter(have)) if len(have) == 1 else None)
+    if d in have:
+        return d
+    if policy in ("P0", "P4") and len(have) == 1:
+        return next(iter(have))
+    return None
 
 
 def pairs(root: Path, runs: pd.DataFrame, block: int) -> pd.DataFrame:

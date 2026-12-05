@@ -27,7 +27,7 @@ def check_no_import_errors(bag):
 
 
 def check_expected_dags(bag):
-    assert {"ingest_and_validate", "train_and_register"} <= set(bag.dag_ids)
+    assert {"ingest_and_validate", "train_and_register", "replay_experiment"} <= set(bag.dag_ids)
 
 
 def check_ingest_order(bag):
@@ -46,8 +46,17 @@ def check_training_is_asset_triggered(bag):
     assert "smoke_test_challenger" in dag.get_task("train_evaluate_register").downstream_task_ids
 
 
+def check_replay_dag(bag):
+    dag = bag.get_dag("replay_experiment")
+    assert dag.timetable.summary in ("None", "Never"), dag.timetable.summary   # manual only
+    assert {"config", "policies", "delays", "seeds", "out", "scenario"} <= set(dag.params)
+    assert "run_replay" in dag.get_task("plan_runs").downstream_task_ids
+    assert "summarize" in dag.get_task("run_replay").downstream_task_ids
+    assert dag.get_task("run_replay").max_active_tis_per_dag == 2
+
+
 CHECKS = [check_no_import_errors, check_expected_dags, check_ingest_order,
-          check_training_is_asset_triggered]
+          check_training_is_asset_triggered, check_replay_dag]
 
 try:  # pytest entry points (skipped on the host, where Airflow is not installed)
     import pytest
@@ -63,6 +72,7 @@ try:  # pytest entry points (skipped on the host, where Airflow is not installed
     def test_expected_dags(bag): check_expected_dags(bag)
     def test_ingest_order(bag): check_ingest_order(bag)
     def test_training_is_asset_triggered(bag): check_training_is_asset_triggered(bag)
+    def test_replay_dag(bag): check_replay_dag(bag)
 except ImportError:
     pass
 
