@@ -153,3 +153,15 @@ def test_gate_g2_g3_g4_g5():
                                  promoted_hash="deadbeef").failed
     assert "G5" in evaluate_gate(Shift(0.01), Shift(0.0), ev, lineage={}).failed
     assert artefact_hash(Shift(0.01)) == artefact_hash(Shift(0.01))
+
+
+def test_gate_g6b_sanity_backtest():
+    """G6b: lucky on the 30-day window, but the procedure's shadow fit is worse on 90."""
+    ev, ev90 = _eval_window(), _eval_window(90)
+    good = evaluate_gate(Shift(0.01), Shift(0.0), ev, lineage=LIN, sanity=(Shift(0.01), ev90))
+    assert good.passed and good.checks["G6b"]
+    assert good.details["mae_shadow_long"] < good.details["mae_champion_long"]
+    bad = evaluate_gate(Shift(0.01), Shift(0.0), ev, lineage=LIN, sanity=(Shift(0.03), ev90))
+    assert not bad.passed and bad.failed == ["G6b"]
+    # without the sanity argument G6b is not part of the gate (backward compatible)
+    assert "G6b" not in evaluate_gate(Shift(0.01), Shift(0.0), ev, lineage=LIN).checks

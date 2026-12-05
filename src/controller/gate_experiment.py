@@ -24,6 +24,13 @@ training set. Each constructed challenger is then put through G1-G6:
                   "really better" = lower MAE than v0 on the following 90 days
 
 The table reports the share rejected per challenger type and which checks failed.
+With `--sanity-window 90` every case is also put through G6b (gate.py): the same
+procedure that built the challenger is applied to the labels without the last 90
+labelled forecasts ("shadow") and must not be worse than the compared model on
+them. Each case is then reported twice: gate G1-G6 (as before) and G1-G6 + G6b,
+in table29.csv and table29_g6b.csv. Caveat: in this experiment the champion is a
+fit at t, so it has seen ~60 of those 90 days; G6b is therefore stricter here than
+in a replay, where the champion was trained earlier.
 H3 is additionally checked on the 90-replay grid: no promoted challenger may have a
 higher evaluation-window MAE than the champion it replaced.
 
@@ -74,11 +81,20 @@ class Inverted:
         return np.clip(y0 - (self.base.predict(None, df) - y0), 0, 1)
 
 
+def _passes(g) -> dict:
+    """Decision of gate G1-G6 (`passed`) and of G1-G6 + G6b (`passed_g6b`)."""
+    base = {k: v for k, v in g.checks.items() if k != "G6b"}
+    return {"passed": all(base.values()), "failed": ",".join(k for k, v in base.items() if not v),
+            "passed_g6b": g.passed, "failed_g6b": ",".join(g.failed),
+            "g6b": g.checks.get("G6b")}
+
+
 def _mae(model, df) -> float:
     return float(np.mean(np.abs(model.predict(None, df) - df["target"].to_numpy())))
 
 
-def run(cfg: dict, seed: int = 42, delay: str = "7") -> tuple[pd.DataFrame, dict]:
+def run(cfg: dict, seed: int = 42, delay: str = "7",
+        sanity_window: int | None = None) -> tuple[pd.DataFrame, dict]:
     from src.models.model import fit_forecaster
 
     f, cols, fit, _ = _yuvacik_inputs(cfg)
@@ -97,12 +113,33 @@ def run(cfg: dict, seed: int = 42, delay: str = "7") -> tuple[pd.DataFrame, dict
     times = [pd.Timestamp(f"{y}-{m:02d}-01") for y in range(2011, 2023) for m in (1, 7)]
     for t in times:
         tr, ev = retrain_split(f, store.visible(t), s0, rt["eval_window"])
+        tr_l, ev_l = (retrain_split(f, store.visible(t), s0, sanity_window)
+                      if sanity_window else (None, None))
         champ = fit(tr, seed)
         mae_c = _mae(champ, ev)
         nxt = f.loc[(f.index >= t) & (f.index < t + pd.Timedelta(days=90)) & f["target"].notna()
                     & (f["target_date"] <= r1)]
         rng = np.random.default_rng(seed)
         shuffled = tr.assign(delta=rng.permutation(tr["delta"].to_numpy()))
+        # how each challenger is built from a training set (for the G6b shadow)
+        def perm(d):
+            return d.assign(delta=np.random.default_rng(seed).permutation(d["delta"].to_numpy()))
+        makers = {
+            "copy": lambda d: fit(d, seed),
+            "bias": lambda d: Offset(fit(d, seed), 0.01),
+            "noise": lambda d, _m=mae_c: Noisy(fit(d, seed), _m, seed),
+            "inverted": lambda d: Inverted(fit(d, seed)),
+            "shuffled": lambda d: fit(perm(d), seed),
+            "no_level": lambda d: fit_forecaster("xgboost", d, no_level_cols, block, seed),
+            "nonrepro": lambda d: fit(d, seed),
+            "no_lineage": lambda d: fit(d, seed),
+            "bad_schema": lambda d: fit(d, seed),
+            "fresh_vs_v0": lambda d: fit(d, seed),
+        }
+
+        def sanity_for(name, _mk=makers, _tr=tr_l, _ev=ev_l):
+            return (_mk[name](_tr), _ev) if sanity_window else None
+
         cands = {
             "copy": (champ, None, {}),
             "bias": (Offset(champ, 0.01), None, {}),
@@ -120,18 +157,19 @@ def run(cfg: dict, seed: int = 42, delay: str = "7") -> tuple[pd.DataFrame, dict
             g = evaluate_gate(chal, against, ev, refit=refit,
                               schema_ok=kw.get("schema_ok", True),
                               lineage=kw.get("lineage", lineage), epsilon=rt["epsilon"],
-                              block=block, seed=seed)
-            rows.append({"t": t, "challenger": name, "kind": "degraded", "passed": g.passed,
-                         "failed": ",".join(g.failed), "mae_challenger": g.details["mae_challenger"],
+                              block=block, seed=seed, sanity=sanity_for(name))
+            rows.append({"t": t, "challenger": name, "kind": "degraded", **_passes(g),
+                         "mae_challenger": g.details["mae_challenger"],
                          "mae_champion": g.details["mae_champion"],
                          "ci_hi": g.details["diff_ci_hi"],
                          "really_better_next90": _mae(chal, nxt) < _mae(against, nxt)})
         # good challenger: fresh fit against the stale v0
         g = evaluate_gate(champ, v0, ev, refit=lambda _tr=tr: fit(_tr, seed), lineage=lineage,
-                          epsilon=rt["epsilon"], block=block, seed=seed)
+                          epsilon=rt["epsilon"], block=block, seed=seed,
+                          sanity=sanity_for("fresh_vs_v0"))
         better = _mae(champ, nxt) < _mae(v0, nxt)
-        rows.append({"t": t, "challenger": "fresh_vs_v0", "kind": "good", "passed": g.passed,
-                     "failed": ",".join(g.failed), "mae_challenger": g.details["mae_challenger"],
+        rows.append({"t": t, "challenger": "fresh_vs_v0", "kind": "good", **_passes(g),
+                     "mae_challenger": g.details["mae_challenger"],
                      "mae_champion": g.details["mae_champion"], "ci_hi": g.details["diff_ci_hi"],
                      "really_better_next90": better})
         print(f"{t.date()}  champion MAE {mae_c:.4f}  fresh-vs-v0 passed={g.passed} "
@@ -153,7 +191,8 @@ def run(cfg: dict, seed: int = 42, delay: str = "7") -> tuple[pd.DataFrame, dict
     return res, h3
 
 
-def table29(res: pd.DataFrame) -> pd.DataFrame:
+def table29(res: pd.DataFrame, col: str = "passed", fcol: str = "failed") -> pd.DataFrame:
+    res = res.assign(passed=res[col], failed=res[fcol])
     out = []
     for name, g in res.groupby("challenger", sort=False):
         fails = g.loc[~g["passed"], "failed"].str.split(",").explode()
@@ -174,10 +213,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("config", nargs="?", default="configs/yuvacik.yaml")
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--sanity-window", type=int, default=90, help="G6b window; 0 = off")
     a = ap.parse_args()
     with open(a.config, encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh)
-    res, h3 = run(cfg, a.seed)
+    res, h3 = run(cfg, a.seed, sanity_window=a.sanity_window or None)
     out = Path("outputs/gate")
     out.mkdir(parents=True, exist_ok=True)
     res.to_csv(out / "gate_cases.csv", index=False)
@@ -186,6 +226,14 @@ def main():
     deg = res[res["kind"] == "degraded"]
     summary = {"degraded_rejected_share": float((~deg["passed"]).mean()),
                "n_degraded": len(deg), "h3_replay_grid": h3}
+    if a.sanity_window:
+        t2 = table29(res, "passed_g6b", "failed_g6b")
+        t2.to_csv(out / "table29_g6b.csv", index=False)
+        summary["degraded_rejected_share_g6b"] = float((~deg["passed_g6b"].astype(bool)).mean())
+        summary["sanity_window"] = a.sanity_window
+        with pd.option_context("display.width", 200, "display.max_colwidth", 60):
+            print("== with G6b ==")
+            print(t2.to_string(index=False))
     (out / "gate_summary.json").write_text(json.dumps(summary, indent=2))
     with pd.option_context("display.width", 200, "display.max_colwidth", 60):
         print(t.to_string(index=False))

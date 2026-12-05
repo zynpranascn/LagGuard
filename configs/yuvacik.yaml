@@ -44,6 +44,7 @@ lagguard:                           # initial values; tau_D/tau_P calibrated on 
 retraining:
   eval_window: 30
   epsilon: 0.02
+  sanity_window: null               # G6b off; 90 = backtest of the procedure (gate.py)
 
 label_delay:
   mode: fixed                       # or: {mode: uniform, low: 1, high: 30}

@@ -335,7 +335,22 @@ ayarlanır, 2010–2023 sonuçlarına bakılarak ayar yapılmaz.
       süreyi veri hacmi değil, sabit maliyetler (Airflow zamanlama, MLflow kaydı, xlsx okuma)
       belirliyor. Not: 17 yıllık değer tahmin (DAG 17 yılla uçtan uca koşturulmadı, kayıt
       defterine fazladan model yazmamak için).
-- [ ] **A3 kapı G6b** (90 günlük akıl sağlığı kontrolü), Tablo 29 iki kapıyla
+- [x] **A3 kapı G6b** (90 günlük akıl sağlığı kontrolü), Tablo 29 iki kapıyla
+      Tanım (`src/controller/gate.py`): aynı yeniden eğitim yöntemi son 90 etiketli tahmin olmadan
+      uygulanır ("gölge" model); bu 90 günde şampiyondan kötü olmamalı (MAE_gölge ≤ MAE_şampiyon).
+      Karar anında görünmeyen etiket kullanılmaz; pencere 90 ve tolerans 0 önceden sabitlendi,
+      ayar yapılmadı. Varsayılan KAPALI (`retraining.sanity_window: null`).
+      **Tablo 29 (`outputs/gate/table29.csv` vs `table29_g6b.csv`):** G1–G6 sonucu v1 ile birebir
+      aynı (212/216 red). G6b ile 216/216 red (%100) ama iyi adaylardan (11 gerçekten iyi)
+      kabul 2 → 0. Uyarı: bu deneyde şampiyon t anında eğitildiği için 90 günün ~60'ını görmüş;
+      G6b burada replay'dekinden daha katı.
+      **Replay (P3, v2 config, 5 tohum, `outputs/v2/replay_g6b`):** terfi d7 5,2 → 3,8; d30 9,4 → 4,0;
+      U(1,30) 8,2 → 5,0. MAE d7 0,0183 → 0,0185; d30 0,0194 → 0,0199; U 0,0185 → 0,0186.
+      Eşli test (G6b − G6): hiçbir tohumda iyileşme yok; kötüleşme bootstrap d7 2/5, d30 4/5,
+      U 3/5 (DM medyan p: 0,26 / 0,018 / 0,018). "Sonraki 90 günde iyileştirmeyen terfi" d7'de
+      2,0 → 2,2 (azalmadı), d30 3,8 → 2,0, U 4,4 → 3,4.
+      **Sonuç:** G6b kötü modelleri tamamen durduruyor ama iyi terfileri de kesiyor; net etki
+      olumsuz → önerilmez, rapora olumsuz sonuç olarak girer (kapı hassasiyet–seçicilik dengesi).
 - [ ] **A4 gereksiz eğitim iki tanımla** + H2 tartışması
 - [ ] **B4 G7 kanarya** (Prometheus'tan p95 / hata oranı, otomatik geri alma; 10 bozuk + 10 sağlam)
 - [ ] B6 küçük imaj, B7 GHCR (yayın için ayrıca onay), B8 Electricity DVC

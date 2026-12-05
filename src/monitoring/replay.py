@@ -141,7 +141,8 @@ def run_replay(f: pd.DataFrame, cols: list[str], policy: Policy, fit: Callable,
                mae_ref_mode: str = "same_calendar_period",
                not_monitored: tuple | list = NOT_MONITORED,
                stable_period: tuple | list | None = ("2010-01-01", "2011-12-31"),
-               ks_step: int = 1, log: Callable = print) -> ReplayResult:
+               ks_step: int = 1, sanity_window: int | None = None,
+               log: Callable = print) -> ReplayResult:
     """`f`: feature frame indexed by origin date (build_features). `fit(train_df, seed)`
     returns a model with .predict(None, df). `seed` drives both the model and the
     random label delay, so different seeds give genuinely different replays.
@@ -230,9 +231,14 @@ def run_replay(f: pd.DataFrame, cols: list[str], policy: Policy, fit: Callable,
                 new = fit(tr, seed)
                 fit_s = time.perf_counter() - t_fit
                 t_gate = time.perf_counter()
+                sanity = None
+                if sanity_window and policy.gated:          # G6b: backtest of the procedure
+                    tr_l, ev_l = retrain_split(f, store.visible(t), s0, sanity_window)
+                    if len(tr_l) >= min_train and len(ev_l) == sanity_window:
+                        sanity = (fit(tr_l, seed), ev_l)
                 gate = evaluate_gate(new, champ.model, ev, schema_ok=True, lineage=lineage,
                                      refit=(lambda _tr=tr: fit(_tr, seed)) if policy.gated else None,
-                                     epsilon=epsilon, block=block, seed=seed)
+                                     epsilon=epsilon, block=block, seed=seed, sanity=sanity)
                 gate_s = time.perf_counter() - t_gate
                 promoted = gate.passed if policy.gated else True
                 events.append({"t": t, "event": "retrain", "action": dec.action,
@@ -243,6 +249,8 @@ def run_replay(f: pd.DataFrame, cols: list[str], policy: Policy, fit: Callable,
                                "mae_old": gate.details["mae_champion"],
                                "gate_passed": gate.passed, "gate_failed": ",".join(gate.failed),
                                "g6_ci_hi": gate.details["diff_ci_hi"],
+                               "g6b_mae_shadow": gate.details.get("mae_shadow_long"),
+                               "g6b_mae_champion": gate.details.get("mae_champion_long"),
                                "promoted": promoted, "fit_seconds": fit_s,
                                "gate_seconds": gate_s})
                 retrains.append((t, champ.model, new, promoted))
@@ -346,6 +354,7 @@ def replay_kwargs(cfg: dict) -> dict:
             "stable_period": mon.get("stable_period", ("2010-01-01", "2011-12-31")),
             "min_train": rt.get("min_train", 365),
             "ks_step": mon.get("ks_step", 1),
+            "sanity_window": rt.get("sanity_window"),
             "block": cfg.get("bootstrap_block", cfg["horizon"])}
 
 
