@@ -1,0 +1,17 @@
+# Runtime dependencies of the prediction service and lagguard-monitor only (B6, Dockerfile.slim).
+# requirements-serve.txt = these packages and their dependencies with the exact versions of
+# uv.lock (offline):
+#   uv export --frozen --no-dev --no-hashes --no-emit-project -o /tmp/all.txt
+#   uv run python scripts/serve_requirements.py /tmp/all.txt
+# mlflow-skinny instead of mlflow: the client and pyfunc loader without the tracking server/UI.
+mlflow-skinny
+pandas
+pyarrow
+numpy
+scikit-learn
+scipy
+xgboost-cpu
+pyyaml
+prometheus-client
+fastapi
+uvicorn

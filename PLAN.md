@@ -351,9 +351,58 @@ ayarlanır, 2010–2023 sonuçlarına bakılarak ayar yapılmaz.
       2,0 → 2,2 (azalmadı), d30 3,8 → 2,0, U 4,4 → 3,4.
       **Sonuç:** G6b kötü modelleri tamamen durduruyor ama iyi terfileri de kesiyor; net etki
       olumsuz → önerilmez, rapora olumsuz sonuç olarak girer (kapı hassasiyet–seçicilik dengesi).
-- [ ] **A4 gereksiz eğitim iki tanımla** + H2 tartışması
-- [ ] **B4 G7 kanarya** (Prometheus'tan p95 / hata oranı, otomatik geri alma; 10 bozuk + 10 sağlam)
-- [ ] B6 küçük imaj, B7 GHCR (yayın için ayrıca onay), B8 Electricity DVC
+- [x] **A4 gereksiz eğitim iki tanımla** + H2 tartışması
+      Yeniden koşturma yok; mevcut `events.csv`'lerden (`src/monitoring/unnecessary.py`,
+      çıktı `<kök>/unnecessary_two_defs*.csv`, `h2_two_defs.csv`).
+      **U1 (geniş, şimdiye kadarki Tablo 23):** kapı reddetti VEYA yeni model sonraki 90 günde
+      eskisinden iyi değil. **U2 (ihtiyaç):** yeni model sonraki 90 günde eskisinden iyi değil
+      (kapı kararı hesaba girmez → tetikleyici gerçekten gerektiğinde mi çalıştı?).
+      Ek: boşa terfi (terfi etti ama iyi değil), kaçan kazanç (reddedildi ama iyiydi).
+      90 günlük sonuç yalnız değerlendirme ölçüsü, karara girmez.
+      **Yuvacık (v1, 5 tohum, ortalama):** P2 d7: 100,6 eğitim, U1 = U2 = 48,0, boşa terfi 48,0.
+      P3 d7: 24,8 eğitim, U1 21,8, U2 12,8, boşa terfi 2,2, kaçan kazanç 9,0. P3 < P2 her iki
+      tanımla: U1 19/20, U2 20/20 tohum×gecikme (v2: U1 19/20, U2 20/20).
+      Ama eğitim başına oran: U2 P3 %48–57 vs P2 %47–48 → P3'ün tetikleyicisi eğitim başına
+      daha isabetli değil; daha az gereksiz eğitim, daha az eğitimden geliyor. Kapı boşa terfiyi
+      ~48'den ~2'ye indiriyor ama 6–20 faydalı modeli de engelliyor (kaçan kazanç).
+      **Electricity:** U1 ile P3 P2'den az değil (4/20; ör. d7 9,0 vs 7,2), U2 ile az (18/20;
+      d7 5,0 vs 7,2). Yani "Electricity'de H2 tutmuyor" bulgusu (Gün 6b) tanıma bağlı: farkı
+      kapının reddettikleri yaratıyor.
+      **H2 tartışması:** "Daha az gereksiz eğitim" iddiası U2 (ihtiyaç) tanımıyla iki veride de
+      tutuyor, U1 ile yalnız Yuvacık'ta. Raporda iki tanım birlikte verilmeli; U1 kapılı
+      politikayı her ret için cezalandırıyor. Eğitim başına isabet artmadığı için kazanç
+      "daha akıllı tetikleme"den değil, daha seyrek tetikleme + kapıdan.
+- [x] **B4 G7 kanarya** (Prometheus'tan p95 / hata oranı, otomatik geri alma; 10 bozuk + 10 sağlam)
+      Kurulum (6 Ara, `scripts/canary.py`, kural `src/controller/canary.py`, çıktı
+      `outputs/infra/canary.jsonl`): yeni sürüm 1 kanarya pod'u olarak 2 kararlı pod'un yanına
+      konur (aynı Service, trafiğin ~1/3'ü); 4 istemci sürekli yük. 5 sn'de bir Prometheus'tan
+      kanaryanın hata oranı ve p95'i okunur. Kural (deneyden önce sabit): hata > %1 VEYA
+      p95 > max(100 ms [PR2], 1,5 × kararlı p95) → kanarya silinir (otomatik geri alma);
+      60 sn ihlal yoksa terfi. En az 30 kanarya isteği görülmeden karar verilmez.
+      Bozuk sürümler hazır olur ama hatalıdır (servise yalnız deney için eklenen
+      FAULT_LATENCY_MS=300 / FAULT_ERROR_RATE=0,10; varsayılan kapalı) — hazır olma
+      kontrolünün yakalayamadığı tür. Sıra sabit tohumla karıştırıldı.
+      **Sonuç (20 sürüm):** 10/10 bozuk sürüm geri alındı (5 gecikme, 5 hata); karar ~10 sn,
+      kanaryanın silinmesi 2,0–3,5 s. 9/10 sağlam sürüm terfi etti; **1 yanlış geri alma**
+      (r17: ilk 15 sn'lik pencerede p95 152 ms > sınır 144 ms; soğuk başlangıç gecikmesi).
+      Doğruluk 19/20. Kullanıcıya yansıyan hata: hata enjekte edilen sürümlerde geri almaya
+      kadar 23–40 başarısız istek (~1 000 isteğin %2–4'ü), gecikme sürümlerinde 0–1; sağlam
+      sürümlerde 0. Eşik sonuçlara bakılarak değiştirilmedi. Not: p95 histogram kovalarından
+      kestirildiği için kaba (ör. gecikme sürümlerinde 487,5 ms = 0,25–0,5 kovası);
+      olası iyileştirme (gelecek çalışma): ilk karar için daha uzun pencere / ısınma süresi.
+      Önceki PR5 denemesi (yüklenemeyen model → pod hazır olmuyor) ayrı ve geçerli.
+- [x] **B8 Electricity DVC:** `data/raw.dvc` 2 → 3 dosya (electricity.arff eklendi, md5
+      154c2ff0…, 6,75 MB); `dvc push` ile yerel depoya gönderildi, önbellek ve depo eşit.
+      Git'e yalnız `.dvc` özeti girer, veri girmez.
+- [x] **B6 küçük imaj** (`Dockerfile.slim`, `requirements-serve.in/.txt`,
+      `scripts/serve_requirements.py`): yalnız servis + izleme paketleri, sürümler uv.lock'tan
+      birebir (162 → 56 paket; tam mlflow yerine mlflow-skinny; dvc, river, psycopg2, openpyxl
+      yok), iki aşamalı derleme. **Boyut 2,59 GB → 1,06 GB (−%59).** kind'da denendi: model
+      kayıt defterinden yüklendi, aynı tahmin (2015-06-01 → 0,993075, aynı özellik özeti),
+      geçiş 16 s. Yük testi (`outputs/infra/slim_loadtest.jsonl`): tek istemci p95 22,2 vs
+      22,5 ms; 16 istemci 106,6 vs 106,3 istek/sn — performans aynı. Küme varsayılanı şimdilik
+      `lagguard-serve:local` olarak bırakıldı (önceki tüm ölçümler onunla).
+- [ ] B7 GHCR (yayın için ayrıca onay)
 - [ ] *Vakit kalırsa:* B5 kredi kartı / AutoDrift tekrarı (kullanıcı kararı: şimdilik ertelendi)
 - Yapılmayacak: gerçek üniversite kümesi (erişim yok), ayrı denetleyici servisi
 

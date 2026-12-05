@@ -1,0 +1,28 @@
+# Slim prediction-service image (B6): same code and behaviour as Dockerfile, smaller.
+#  - only the runtime packages of the service / lagguard-monitor (requirements-serve.txt,
+#    pinned to uv.lock), mlflow-skinny instead of the full mlflow server, no dvc,
+#    psycopg2, river or openpyxl
+#  - multi-stage: the venv is built in a builder stage and copied; uv itself and the
+#    package caches never reach the final image
+#   docker build -f Dockerfile.slim -t lagguard-serve:slim .
+FROM python:3.12-slim AS build
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
+RUN pip install --no-cache-dir uv==0.13.12
+COPY requirements-serve.txt /tmp/
+RUN uv venv /opt/venv \
+ && VIRTUAL_ENV=/opt/venv uv pip install --no-cache -r /tmp/requirements-serve.txt
+
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/opt/venv/bin:$PATH"
+RUN useradd --create-home --uid 1000 app
+COPY --from=build /opt/venv /opt/venv
+WORKDIR /app
+COPY src ./src
+COPY configs ./configs
+COPY schemas ./schemas
+RUN mkdir -p data/predictions && chown -R app:app /app/data
+USER app
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
+  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health').status==200 else 1)"
+CMD ["uvicorn", "src.serving.app:app", "--host", "0.0.0.0", "--port", "8000"]

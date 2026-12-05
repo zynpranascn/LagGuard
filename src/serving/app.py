@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import random
 import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager
@@ -118,6 +119,11 @@ def create_app(model_loader: Callable[[], LoadedModel] | None = None,
     m_info = Gauge("model_info", "Loaded model", ["name", "alias", "version"], registry=reg)
 
     state: dict[str, Any] = {}
+    # Fault injection for the G7 canary experiment (scripts/canary.py): a release that
+    # loads and becomes Ready but is slow or fails part of the requests. Off by default.
+    fault_latency = float(os.environ.get("FAULT_LATENCY_MS", "0")) / 1000
+    fault_error_rate = float(os.environ.get("FAULT_ERROR_RATE", "0"))
+    fault_rng = random.Random(0)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -146,6 +152,12 @@ def create_app(model_loader: Callable[[], LoadedModel] | None = None,
     def predict(req: PredictRequest):
         t0 = time.perf_counter()
         lm: LoadedModel = state["model"]
+        if fault_latency:                               # canary experiment only (B4)
+            time.sleep(fault_latency)
+        if fault_error_rate and fault_rng.random() < fault_error_rate:
+            m_req.labels("error").inc()
+            m_lat.observe(time.perf_counter() - t0)
+            raise HTTPException(500, "injected fault (FAULT_ERROR_RATE)")
         try:
             feats = _resolve_features(req, lm, state["features"])
         except HTTPException:

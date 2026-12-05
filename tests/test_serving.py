@@ -97,3 +97,14 @@ def test_metrics_count_requests(client):
     assert 'predict_requests_total{status="ok"} 1.0' in text
     assert 'predict_requests_total{status="rejected"} 1.0' in text
     assert 'model_info{alias="champion",name="reservoir",version="1"} 1.0' in text
+
+
+def test_fault_injection_errors(tmp_path, monkeypatch):
+    """FAULT_ERROR_RATE (canary experiment only) fails requests and counts them as errors."""
+    monkeypatch.setenv("FAULT_ERROR_RATE", "1.0")
+    lm = LoadedModel(StubModel(), COLS, 7, "reservoir", "champion", "1", {})
+    app = create_app(model_loader=lambda: lm, feature_loader=lambda h: _table(),
+                     log_path=str(tmp_path / "log.db"))
+    with TestClient(app) as c:
+        assert c.post("/predict", json={"origin": "2009-01-05"}).status_code == 500
+        assert 'predict_requests_total{status="error"} 1.0' in c.get("/metrics").text
