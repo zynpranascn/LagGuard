@@ -402,7 +402,11 @@ ayarlanır, 2010–2023 sonuçlarına bakılarak ayar yapılmaz.
       geçiş 16 s. Yük testi (`outputs/infra/slim_loadtest.jsonl`): tek istemci p95 22,2 vs
       22,5 ms; 16 istemci 106,6 vs 106,3 istek/sn — performans aynı. Küme varsayılanı şimdilik
       `lagguard-serve:local` olarak bırakıldı (önceki tüm ölçümler onunla).
-- [ ] B7 GHCR (yayın için ayrıca onay)
+- [x] **B7 GHCR** (kullanıcı onayı 6 Ara): CI'a `publish` işi eklendi; main'e her push'ta
+      testler geçerse `Dockerfile.slim` imajı derlenir, içe aktarma testi yapılır ve
+      `ghcr.io/zynpranascn/lagguard-serve:<commit>` + `:latest` olarak yayımlanır. Kimlik
+      doğrulama işin kendi GITHUB_TOKEN'ı ile (kişisel token yok). İmajda yalnız kod, config ve
+      şema var; veri ve model yok (model başlangıçta MLflow'dan yüklenir).
 - [ ] *Vakit kalırsa:* B5 kredi kartı / AutoDrift tekrarı (kullanıcı kararı: şimdilik ertelendi)
 - Yapılmayacak: gerçek üniversite kümesi (erişim yok), ayrı denetleyici servisi
 

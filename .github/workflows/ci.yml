@@ -58,3 +58,31 @@ jobs:
         run: docker build -t lagguard-serve:ci .
       - name: Image size
         run: docker image ls lagguard-serve:ci
+
+  # B7 (report 6.3): publish the slim serving image to GitHub Container Registry on
+  # pushes to main. Built in CI with the job's own GITHUB_TOKEN (no personal token).
+  # The image holds only code, configs and schemas - no data, no model.
+  publish:
+    runs-on: ubuntu-latest
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/lagguard-serve
+    steps:
+      - uses: actions/checkout@v4
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Build the slim image
+        run: |
+          docker build -f Dockerfile.slim             --label org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}             --label org.opencontainers.image.revision=${{ github.sha }}             --label org.opencontainers.image.description="LagGuard prediction service (code only, model loaded from MLflow at start-up)"             -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:latest" .
+      - name: Smoke test (imports)
+        run: docker run --rm "$IMAGE:${{ github.sha }}" python -c "import src.serving.app, src.monitoring.exporter, src.models.predict; print('ok')"
+      - name: Push
+        run: |
+          docker push "$IMAGE:${{ github.sha }}"
+          docker push "$IMAGE:latest"
+          docker image ls "$IMAGE"
