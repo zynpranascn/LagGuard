@@ -28,6 +28,25 @@ if ! kind get clusters 2>/dev/null | grep -qx lagguard; then
   echo "      kubectl apply -f k8s/serve.yaml && bash scripts/observability.sh"
   exit 1
 fi
+# After a reboot Docker may give the kind nodes their IPs in a different order. The
+# control plane then cannot reach its own API server (its certificates and kubelet
+# config use the old IP). Fix: restart the nodes so that the control plane gets its IP back.
+CP=lagguard-control-plane
+want=$(docker exec $CP grep -o 'https://[0-9.]*' /etc/kubernetes/kubelet.conf 2>/dev/null | cut -d/ -f3)
+have=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $CP 2>/dev/null)
+if [[ -n $want && $want != "$have" ]]; then
+  echo "  control-plane IP changed ($want -> $have): restarting the nodes in order (~2 min)"
+  docker stop lagguard-worker lagguard-worker2 $CP >/dev/null
+  before=$(( ${want##*.} - 2 ))              # workers to start first (IPs start at .2)
+  for w in lagguard-worker2 lagguard-worker; do
+    if (( before > 0 )); then docker start $w >/dev/null; before=$((before - 1)); sleep 3; fi
+  done
+  docker start $CP >/dev/null; sleep 3
+  docker start lagguard-worker lagguard-worker2 >/dev/null
+  for _ in $(seq 1 30); do
+    [[ $(kubectl get nodes --no-headers 2>/dev/null | grep -c ' Ready') == 3 ]] && break; sleep 6
+  done
+fi
 ready=$(kubectl get nodes --no-headers 2>/dev/null | grep -c ' Ready')
 [[ $ready == 3 ]] && ok "3 nodes Ready" || bad "nodes Ready: $ready/3 (kubectl get nodes)"
 for dep in lagguard-serve prometheus grafana lagguard-monitor; do

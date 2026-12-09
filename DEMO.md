@@ -27,9 +27,9 @@ yaklaşık 5 dakika sürer.
 | 1 | 1 dk | Rapor, Şekil 1–2 | Sorun: etiketler geç geliyor (doluluk tahmini ancak h gün sonra doğrulanıyor). LagGuard, drift + etiket kapsamı + etiketli hata ile NO-OP / WATCH / RETRAIN / ESCALATE kararı veriyor. |
 | 2 | 2 dk | Airflow → `ingest_and_validate` | Önceki yeşil koşu: sensor → ayrıştırma → doğrulama → DVC → (asset) → eğitim → kayıt. Ardından bozuk dosyayla canlı tetikleme (aşağıdaki komut) → kırmızı, eğitim başlamıyor (FR3). |
 | 3 | 1 dk | MLflow → Models → reservoir | `@champion` v1; etiketler: veri MD5, Git commit, config (FR4, FR11). |
-| 4 | 1,5 dk | Terminal + http://localhost:8001/docs | 3 düğümlü kind kümesi, 2 kopya; canlı tahmin ve `/model-info`. |
+| 4 | 1,5 dk | Terminal + http://localhost:8001/docs | 3 düğümlü kind kümesi; canlı tahmin ve `/model-info`. Çalışan imaj GHCR'den CD ajanıyla gelmiş (`lagguard-serve:<commit>`). HPA: yük gelince 2→8 kopya (Şekil 10). |
 | 5 | 2 dk | Grafana | Replay'den drift skoru D ve τ_D, tahmin PSI'ı ve τ_P, eylem sayaçları, etiketli MAE, servisin p95 gecikmesi. |
-| 6 | 1,5 dk | Terminal: canary | Hatalı bir sürüm canary olarak çıkıyor; Prometheus hata oranını görüyor, ~10 s'de otomatik geri alınıyor (G7). |
+| 6 | 1,5 dk | Terminal: canary | Hatalı bir sürüm canary olarak çıkıyor; Prometheus hata oranını görüyor, ~10 s'de otomatik geri alınıyor (G7). CI/CD zinciri: commit → test → GHCR → CD ajanı → canary → tüm kopyalar; testi bozan commit'te paket yayımlanmıyor (FR6). |
 | 7 | 2 dk | Şekil 8–9, Tablo 28b | P3, P2'den 2–6 kat az eğitiyor ve d = 1, 7, U(1,30)'da daha iyi; kazanç kapıdan geliyor; hiçbir politika statik modeli geçmiyor. |
 | 8 | 1 dk | Tablo 31 | Dürüst sınırlar: PR6 (yanlış alarm) tutmadı, çünkü eşikler 2009'dan sonraki yıllara taşınmadı. Kredi kartı deneyi yapılmadı. |
 
@@ -47,6 +47,11 @@ kubectl get nodes
 kubectl get pods -l app=lagguard-serve
 curl -s -X POST localhost:8001/predict -H 'content-type: application/json' -d '{"origin":"2015-06-01"}'
 curl -s localhost:8001/model-info
+
+# HPA ve CD
+kubectl get hpa
+kubectl get deploy lagguard-serve -o jsonpath='{.spec.template.spec.containers[0].image}'; echo
+tail -n 2 outputs/infra/cd.jsonl          # son dağıtımlar: commit, karar, süreler
 
 # 6) canary: ilk 2 sürüm hatalı (%10 hata) -> ikisi de ~10 s'de geri alınır (~1 dk)
 PYTHONPATH=. uv run python scripts/canary.py --only 2 --out /tmp/demo_canary.jsonl
