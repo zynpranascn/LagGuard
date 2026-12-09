@@ -76,9 +76,26 @@ jobs:
       - uses: actions/checkout@v4
       - name: Log in to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - uses: docker/setup-buildx-action@v3
       - name: Build the slim image
-        run: |
-          docker build -f Dockerfile.slim             --label org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}             --label org.opencontainers.image.revision=${{ github.sha }}             --label org.opencontainers.image.description="LagGuard prediction service (code only, model loaded from MLflow at start-up)"             -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:latest" .
+        # GitHub Actions layer cache: the package layer (~1 GB) is rebuilt only when
+        # requirements-serve.txt changes, so a code-only commit gives an image that
+        # differs in small layers and the CD agent (scripts/cd_agent.py) pulls quickly.
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.slim
+          load: true
+          provenance: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.description=LagGuard prediction service (code only, model loaded from MLflow at start-up)
       - name: Smoke test (imports)
         run: docker run --rm "$IMAGE:${{ github.sha }}" python -c "import src.serving.app, src.monitoring.exporter, src.models.predict; print('ok')"
       - name: Push
