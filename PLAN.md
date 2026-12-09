@@ -410,6 +410,19 @@ ayarlanır, 2010–2023 sonuçlarına bakılarak ayar yapılmaz.
 - [ ] *Vakit kalırsa:* B5 kredi kartı / AutoDrift tekrarı (kullanıcı kararı: şimdilik ertelendi)
 - Yapılmayacak: gerçek üniversite kümesi (erişim yok), ayrı denetleyici servisi
 
+### HPA + CD + FR6 (10 Ara gece; commit 31d6588, e2a39ea, 34210ca)
+- HPA (`k8s/hpa.yaml`, metrics-server `k8s/metrics-server.yaml`, kind için --kubelet-insecure-tls, kullanıcı onayıyla):
+  2→4 kopya 33 s, →7 50 s, →8 95 s; 8 hazır 122 s. Throughput 69 → 120–126 req/s. Yük bitince 4'e 86 s,
+  2'ye 118 s. 33.057 istekten 1 hata. 24 istemcide p95 420–450 ms (laptop CPU sınırı). `outputs/infra/hpa.jsonl`.
+- CD (`scripts/cd_agent.py`, pull-based): GHCR digest'i 30 s'de bir okunur → pull + kind load → G7 canary
+  (2 istemci) → `kubectl set image`. Sürüm 1 (31d6588): fetch 215 s, toplam 371 s, canary 1.552 istek, hata 0.
+  Sürüm 2 (34210ca, CI katman önbelleği): build 17 s, fetch 26 s, canary 61 s; push → tüm trafik 3 dk 35 s.
+  `outputs/infra/cd.jsonl`.
+- FR6: e2a39ea (bilerek bozuk test) → test job failure, publish skipped; 34210ca ile geri alındı.
+- I30: yeniden başlatmadan sonra kind düğüm IP'leri karıştı → sıralı yeniden başlatma; `demo_check.sh` otomatik onarıyor.
+- Rapor: `final_draft_v2.docx` (Şekil 10 = HPA, Elektrik Şekil 11 oldu; Tablo 18/21/25/31 güncel;
+  eski "will be" cümleleri ve kapak tarihi düzeltildi). Gereksinimler: 14 tam, 3 kısmi, 1 yok (PR6).
+
 ## Kapanış — 9–10 Aralık
 
 ### Gün 8 · 9 Ara (Çar) — Rapor + demo
